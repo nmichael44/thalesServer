@@ -166,6 +166,23 @@ final class MemCacheTest extends AsyncFreeSpec with AsyncIOSpec with Matchers:
             presentValues <- keys.traverse(cache.get)
           yield presentValues.flatten.size shouldBe 10
       }
+
+      "should evict an already-expired entry before a live LRU entry when capacity is reached" in {
+        withCache[String, Int](capacity = 2, numShards = 1): cache =>
+          for
+            _ <- cache.put("liveOld", 1)
+            _ <- cache.put("shortLived", 2, 50.milliseconds)
+            _ <- IO.sleep(100.milliseconds)
+            // Shard is full: liveOld is LRU, shortLived is MRU but already expired.
+            _ <- cache.put("newEntry", 3)
+            vLiveOld <- cache.get("liveOld")
+            vShortLived <- cache.get("shortLived")
+            vNewEntry <- cache.get("newEntry")
+          yield
+            vLiveOld shouldBe Some(1)
+            vShortLived shouldBe None
+            vNewEntry shouldBe Some(3)
+      }
     }
 
     "expiration on get" - {
