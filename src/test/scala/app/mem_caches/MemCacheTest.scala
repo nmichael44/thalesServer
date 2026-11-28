@@ -177,6 +177,15 @@ final class MemCacheTest extends AsyncFreeSpec with AsyncIOSpec with Matchers:
             v <- cache.get("ephemeral")
           yield v shouldBe None
       }
+
+      "should treat very large java.time.Duration as non-expiring without overflowing" in {
+        withCache[String, String](): cache =>
+          val hugeDuration = java.time.Duration.ofDays(365L * 500L)
+          for
+            _ <- cache.put("longLived", "value", hugeDuration)
+            v <- cache.get("longLived")
+          yield v shouldBe Some("value")
+      }
     }
   }
 end MemCacheTest

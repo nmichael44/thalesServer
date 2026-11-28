@@ -7,10 +7,8 @@ import cats.implicits.*
 import cats.kernel.Hash
 import cats.syntax.all.*
 
-import java.time.Instant
 import scala.collection.immutable.{TreeMap, TreeSet}
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
-import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.util.control.NoStackTrace
 import scala.util.hashing
 
@@ -22,6 +20,7 @@ import org.typelevel.log4cats.Logger
 final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash, V] private (
     memCacheName: String,
     shards: Vector[Shard[F, K, V]],
+    currentOffsetNanos: F[Long],
 ):
   private val numShards: Int = shards.size
 
@@ -31,14 +30,14 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
 
   def get(k: K): F[Option[V]] =
     val shard = shardFor(k)
-    temporal.realTimeInstant.flatMap: now =>
+    currentOffsetNanos.flatMap: nowNanos =>
       shard.r.modify:
         case cacheState0 @ CacheState(m0, s0, lruMap0, seqCounter0) =>
           m0.get(k).fold((cacheState0, None)):
             case MemCache.CacheElem(v, expiryOpt, seqCount) =>
               expiryOpt match
                 // Item has an expiry, AND it is currently expired.
-                case Some(expiry) if MemCache.hasExpired(expiry, now) =>
+                case Some(expiry) if MemCache.hasExpired(expiry, nowNanos) =>
                   val m1 = m0 - k
                   val s1 = s0 - ((expiry, k))
                   val lruMap1 = lruMap0 - seqCount
@@ -63,19 +62,19 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
   end put
 
   def put(k: K, v: V, duration: FiniteDuration): F[Unit] =
-    put(k, v, duration.toJava)
+    putAux(k, v, Some(duration.toNanos))
   end put
 
   def put(k: K, v: V, duration: java.time.Duration): F[Unit] =
-    putAux(k, v, Some(duration))
+    putAux(k, v, MemCache.javaDurationToNanosOpt(duration))
   end put
 
   private def evictIfNecessary(
       shardCapacity: Int,
       m0: TreeMap[K, CacheElem[V]],
-      s0: TreeSet[(Instant, K)],
+      s0: TreeSet[(Long, K)],
       lru0: TreeMap[Long, K],
-  ): (TreeMap[K, CacheElem[V]], TreeSet[(Instant, K)], TreeMap[Long, K]) =
+  ): (TreeMap[K, CacheElem[V]], TreeSet[(Long, K)], TreeMap[Long, K]) =
     if m0.size == shardCapacity
     then
       val minK = lru0.head._2
@@ -88,10 +87,6 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
     else (m0, s0, lru0)
   end evictIfNecessary
 
-  private def isDurationNonPositive(durationOpt: Option[java.time.Duration]): Boolean =
-    durationOpt.exists(_.compareTo(java.time.Duration.ZERO) <= 0)
-  end isDurationNonPositive
-
   private val durationNonPositiveError: F[Unit] =
     MemCache.fail(
       new IllegalArgumentException(s"MemCache '$memCacheName': Duration must be greater than zero.")
@@ -99,11 +94,11 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
     )
   end durationNonPositiveError
 
-  private def putAux(k: K, v: V, durationOpt: Option[java.time.Duration]): F[Unit] =
-    if isDurationNonPositive(durationOpt) then durationNonPositiveError
+  private def putAux(k: K, v: V, durationNanosOpt: Option[Long]): F[Unit] =
+    if durationNanosOpt.exists(_ <= 0L) then durationNonPositiveError
     else
       val shard = shardFor(k)
-      durationOpt.traverse(d => temporal.realTimeInstant.map(_.plus(d))).flatMap: newExpiryOpt =>
+      durationNanosOpt.flatTraverse(d => currentOffsetNanos.map(now => MemCache.computeExpiryNanos(now, d))).flatMap: newExpiryOpt =>
         shard.r.update:
           case CacheState(m, s, lruMap, seqCounter0) =>
             val existingEntryOpt: Option[CacheElem[V]] = m.get(k)
@@ -146,16 +141,31 @@ object MemCache:
 
   private final case class CacheState[K, V](
       mainMap: TreeMap[K, CacheElem[V]],
-      expirySet: TreeSet[(Instant, K)],
+      expirySet: TreeSet[(Long, K)],
       lruMap: TreeMap[Long, K],
       seqCounter: Long,
   )
 
   private final case class CacheElem[V](
       v: V,
-      expiryOpt: Option[Instant],
+      expiryOpt: Option[Long],
       seqCount: Long,
   )
+
+  private val NanosPerSecond: Long = 1_000_000_000L
+  private val MaxDurationSeconds: Long = Long.MaxValue / NanosPerSecond
+  private val NegativeDurationNanos: Long = -1L
+
+  private def javaDurationToNanosOpt(d: java.time.Duration): Option[Long] =
+    if d.isNegative then Some(NegativeDurationNanos)
+    else if d.getSeconds >= MaxDurationSeconds then None
+    else Some(d.getSeconds * NanosPerSecond + d.getNano)
+  end javaDurationToNanosOpt
+
+  private def computeExpiryNanos(nowOffsetNanos: Long, durationNanos: Long): Option[Long] =
+    if durationNanos > Long.MaxValue - nowOffsetNanos then None
+    else Some(nowOffsetNanos + durationNanos)
+  end computeExpiryNanos
 
   private val MinimumCleanupDuration: FiniteDuration = 30.seconds
   private val SleepAfterErrorDuration: FiniteDuration = 200.milliseconds
@@ -186,20 +196,22 @@ object MemCache:
     val shardCapacities = computeShardCapacities(capacity, numShards)
 
     val createEmptyStateRef: F[Ref[F, CacheState[K, V]]] =
-      Ref.of(CacheState(TreeMap.empty[K, CacheElem[V]], TreeSet.empty[(Instant, K)], TreeMap.empty[Long, K], 0L))
+      Ref.of(CacheState(TreeMap.empty[K, CacheElem[V]], TreeSet.empty[(Long, K)], TreeMap.empty[Long, K], 0L))
 
     val createShard: Int => F[Shard[F, K, V]] =
       shardCap => createEmptyStateRef.map(r => Shard(shardCap, r))
 
     for
       _ <- Resource.eval(ensureMinCleanupDuration(cleanupDuration))
+      baseMonotonicNanos <- Resource.eval(temporal.monotonic.map(_.toNanos))
+      currentOffsetNanos = temporal.monotonic.map(now => now.toNanos - baseMonotonicNanos)
       shards <- Resource.eval(shardCapacities.traverse(createShard))
-      _ <- startCleanupWorker(memCacheName, shards, cleanupDuration, sleepAfterErrorAction)
-    yield MemCache(memCacheName, shards)
+      _ <- startCleanupWorker(memCacheName, shards, currentOffsetNanos, cleanupDuration, sleepAfterErrorAction)
+    yield MemCache(memCacheName, shards, currentOffsetNanos)
   end createImpl
 
-  private def hasExpired(expiry: Instant, now: Instant): Boolean =
-    !now.isBefore(expiry)
+  private def hasExpired(expiryNanos: Long, nowNanos: Long): Boolean =
+    nowNanos >= expiryNanos
   end hasExpired
 
   private inline val CleanupWorkerName = "CleanupWorker"
@@ -227,15 +239,15 @@ object MemCache:
 
   private def cleanupShard[F[_], K, V](
       shard: Shard[F, K, V],
-      now: Instant,
+      nowNanos: Long,
   ): F[Int] =
     shard.r.modify:
       case currentState @ CacheState(m0, s0, lruMap0, seqCounter0) =>
         // Since s0 is sorted by expiry timestamp ascending, if s0 is empty or its earliest
         // entry has not expired yet, no entries in this shard are expired.
-        if s0.headOption.forall((expiry, _) => !hasExpired(expiry, now)) then (currentState, 0)
+        if s0.headOption.forall((expiry, _) => !hasExpired(expiry, nowNanos)) then (currentState, 0)
         else
-          val (expiredEntries, s1) = s0.span((expiry, _) => hasExpired(expiry, now))
+          val (expiredEntries, s1) = s0.span((expiry, _) => hasExpired(expiry, nowNanos))
           val expiredKeys = expiredEntries.view.map(_._2)
           val expiredSeqs = expiredKeys.map(m0(_).seqCount)
 
@@ -248,6 +260,7 @@ object MemCache:
   private def cleanupWorker[F[_]: { Temporal as temporal, Logger }, K, V](
       memCacheName: String,
       shards: Vector[Shard[F, K, V]],
+      currentOffsetNanos: F[Long],
       cleanupInterval: FiniteDuration,
       sleepAfterErrorAction: F[Unit],
   ): Resource[F, Unit] =
@@ -255,8 +268,8 @@ object MemCache:
 
     (for
       _ <- sleepForCleanupInterval
-      now <- temporal.realTimeInstant
-      removedCount <- shards.foldMapM(cleanupShard(_, now))
+      nowNanos <- currentOffsetNanos
+      removedCount <- shards.foldMapM(cleanupShard(_, nowNanos))
       _ <- logCleanupSuccess(memCacheName, removedCount)
     yield ())
       .handleErrorWith(e => logCleanupError(memCacheName, e) *> sleepAfterErrorAction)
@@ -268,12 +281,13 @@ object MemCache:
   private def startCleanupWorker[F[_]: { Temporal, Logger }, K, V](
       memCacheName: String,
       shards: Vector[Shard[F, K, V]],
+      currentOffsetNanos: F[Long],
       cleanupInterval: FiniteDuration,
       sleepAfterErrorAction: F[Unit],
   ): Resource[F, Unit] =
     for
       _ <- Resource.eval(U.logi(s"Starting memCache cleanup worker for '$memCacheName'..."))
-      _ <- cleanupWorker(memCacheName, shards, cleanupInterval, sleepAfterErrorAction)
+      _ <- cleanupWorker(memCacheName, shards, currentOffsetNanos, cleanupInterval, sleepAfterErrorAction)
       _ <- Resource.eval(U.logi(s"Cleanup worker started for '$memCacheName'."))
     yield ()
   end startCleanupWorker
