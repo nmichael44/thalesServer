@@ -17,7 +17,7 @@ import app.ThalesUtils.TimeUtils
 import app.mem_caches.MemCache.{CacheElem, CacheState, Shard}
 import org.typelevel.log4cats.Logger
 
-final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash, V] private (
+final class MemCache[F[_]: Temporal, K: Hash as keyHash, V] private (
     memCacheName: String,
     shards: Vector[Shard[F, K, V]],
     currentOffsetNanos: F[Long],
