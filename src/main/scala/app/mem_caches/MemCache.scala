@@ -71,16 +71,19 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
 
   private def evictIfNecessary(
       shardCapacity: Int,
+      nowNanos: Long,
       m0: TreeMap[K, CacheElem[V]],
       s0: TreeSet[(Long, K)],
       lru0: TreeMap[Long, K],
   ): (TreeMap[K, CacheElem[V]], TreeSet[(Long, K)], TreeMap[Long, K]) =
-    if m0.size == shardCapacity
-    then
-      val minK = lru0.head._2
-      val CacheElem(_, expiryOpt, seqCounter) = m0(minK)
-      val m1 = m0 - minK
-      val s1 = expiryOpt.fold(s0)(expiry => s0 - ((expiry, minK)))
+    if m0.size == shardCapacity then
+      val victimK = s0.headOption match
+        case Some((expiry, k)) if MemCache.hasExpired(expiry, nowNanos) => k
+        case _                                                          => lru0.head._2
+
+      val CacheElem(_, expiryOpt, seqCounter) = m0(victimK)
+      val m1 = m0 - victimK
+      val s1 = expiryOpt.fold(s0)(expiry => s0 - ((expiry, victimK)))
       val lru1 = lru0 - seqCounter
 
       (m1, s1, lru1)
@@ -98,14 +101,15 @@ final class MemCache[F[_]: { Temporal as temporal, Logger }, K: Hash as keyHash,
     if durationNanosOpt.exists(_ <= 0L) then durationNonPositiveError
     else
       val shard = shardFor(k)
-      durationNanosOpt.flatTraverse(d => currentOffsetNanos.map(now => MemCache.computeExpiryNanos(now, d))).flatMap: newExpiryOpt =>
+      currentOffsetNanos.flatMap: nowNanos =>
+        val newExpiryOpt = durationNanosOpt.flatMap(MemCache.computeExpiryNanos(nowNanos, _))
         shard.r.update:
           case CacheState(m, s, lruMap, seqCounter0) =>
             val existingEntryOpt: Option[CacheElem[V]] = m.get(k)
 
             val (m0, s0, lruMap0) =
               if existingEntryOpt.isDefined then (m, s, lruMap)
-              else evictIfNecessary(shard.capacity, m, s, lruMap)
+              else evictIfNecessary(shard.capacity, nowNanos, m, s, lruMap)
 
             val m1 = m0.updated(k, CacheElem(v, newExpiryOpt, seqCounter0))
 
