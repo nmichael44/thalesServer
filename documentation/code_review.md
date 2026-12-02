@@ -108,20 +108,11 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 1.6 [HIGH] `InitiateRecoveryOfUserPassword` Breaks Transactional Outbox Atomicity (Disabled-User Check Resolved)
-- **Where:**
-  - [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L25-L75)
-  - [`JobSpecs.InitiateRecoveryOfUserPasswordError`](../src/main/scala/app/JobSpecs.scala#L101-L104)
-- **Issue:**
-  1. **Two separate transactions:** `initiateRecoveryOfUserPasswordDbProgram(...).transact(xa)` inserts
-     into `ResetUserPasswordTokens`, and then `emailService.sendEmail(...)` starts a **second
-     transaction** ([`EmailServiceLive.scala:23-25`](../src/main/scala/app/serviceslive/EmailServiceLive.scala#L23-L25))
-     to insert into `EmailOutbox`. This defeats the purpose of the transactional outbox pattern: if the second
-     transaction fails or the server crashes between the two transactions, the token is committed to the DB, but the
-     recovery email is never queued.
-  2. **[RESOLVED] Disabled user check missing:** Resolved in PR #35 — [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L40) now fails with `InitiateRecoveryOfUserPasswordError.UserNotEnabled` before inserting a token or queueing an email, while preserving the anti-enumeration success response; covered by [`PasswordResetIntegrationTest`](../src/test/scala/app/entrypoints/PasswordResetIntegrationTest.scala#L199-L218).
-  3. **Multiple active tokens per user:** Generating a new recovery token does not delete existing recovery tokens for
-     that `userId` in `ResetUserPasswordTokens`.
+### 1.6 [HIGH] [RESOLVED] `InitiateRecoveryOfUserPassword` Breaks Transactional Outbox Atomicity & Skips `user.enabled` Check
+- **Status:** **Resolved** —
+  1. Added `EmailService.queueEmail(msg, now): ConnectionIO[Long]` ([`EmailService`](../src/main/scala/app/services/EmailService.scala), [`EmailServiceLive`](../src/main/scala/app/serviceslive/EmailServiceLive.scala)) and composed `deleteResetUserPasswordTokensForUser`, `insertResetUserPasswordToken`, and `queueEmail` inside a single `ConnectionIO` transaction in [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L37-L61).
+  2. Disabled-user check resolved in PR #35.
+  3. Covered by [`PasswordResetIntegrationTest`](../src/test/scala/app/entrypoints/PasswordResetIntegrationTest.scala).
 
 ---
 

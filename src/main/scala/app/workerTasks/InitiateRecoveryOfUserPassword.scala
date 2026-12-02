@@ -22,11 +22,24 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
     emailService: EmailService[F],
     wu: WorkerTaskUtils[F],
 ) extends WorkerTask[F, JobKind.InitiateRecoveryOfUserPasswordRequest]:
+  private def buildRecoveryEmail(user: UserInDb, rawToken: String): EmailMessage =
+    EmailMessage(
+      from = InitiateRecoveryOfUserPassword.FromAddress,
+      tos = Seq(user.email),
+      ccs = Seq.empty,
+      bccs = Seq.empty,
+      subject = InitiateRecoveryOfUserPassword.EmailSubject,
+      body =
+        s"Hello ${user.firstName},\n\nClick the link below to reset your password:\n\nhttps://thales.com/reset-password?token=$rawToken\n\nIf you did not request this, please ignore this email.\n\nThanks!",
+    )
+  end buildRecoveryEmail
+
   private def initiateRecoveryOfUserPasswordDbProgram(
       loginName: LoginName,
+      rawToken: String,
       hashedToken: HashedResetPasswordToken,
       now: Instant,
-  ): EitherT[ConnectionIO, InitiateRecoveryOfUserPasswordError, UserInDb] =
+  ): EitherT[ConnectionIO, InitiateRecoveryOfUserPasswordError, (UserInDb, Long)] =
     for
       user <-
         EitherT(
@@ -38,6 +51,7 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
             ),
         )
       _ <- wu.failIfC(!user.enabled, InitiateRecoveryOfUserPasswordError.UserNotEnabled)
+      _ <- EitherT.liftF(repoService.deleteResetUserPasswordTokensForUser(user.userId))
       _ <- EitherT.liftF(
         repoService.insertResetUserPasswordToken(
           hashedToken,
@@ -45,7 +59,8 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
           now.plusSeconds(InitiateRecoveryOfUserPassword.ResetTokenExpirationSeconds),
         ),
       )
-    yield user
+      emailId <- EitherT.liftF(emailService.queueEmail(buildRecoveryEmail(user, rawToken), now))
+    yield (user, emailId)
   end initiateRecoveryOfUserPasswordDbProgram
 
   private val genTokens: EitherT[F, Nothing, (String, HashedResetPasswordToken)] =
@@ -62,19 +77,9 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
       for
         now <- wu.getNow
         (rawToken, hashedToken) <- genTokens
-        user <- initiateRecoveryOfUserPasswordDbProgram(loginName, hashedToken, now).transact(xa)
-        _ <- EitherT.liftF(
-          emailService.sendEmail(
-            EmailMessage(
-              from = "noreply@thales.com",
-              tos = Seq(user.email),
-              ccs = Seq.empty,
-              bccs = Seq.empty,
-              subject = "Reset Your Password",
-              body =
-                s"Hello ${user.firstName},\n\nClick the link below to reset your password:\n\nhttps://thales.com/reset-password?token=$rawToken\n\nIf you did not request this, please ignore this email.\n\nThanks!",
-            ),
-          ),
+        (user, emailId) <- initiateRecoveryOfUserPasswordDbProgram(loginName, rawToken, hashedToken, now).transact(xa)
+        _ <- EitherT.liftF[F, InitiateRecoveryOfUserPasswordError, Unit](
+          wu.logi(s"Password recovery email for '${user.email}' queued in outbox (ID: $emailId)."),
         )
       yield hashedToken
 
@@ -88,6 +93,8 @@ end InitiateRecoveryOfUserPassword
 
 object InitiateRecoveryOfUserPassword:
   private val ResetTokenExpirationSeconds: Long = 900L
+  private val FromAddress: String = "noreply@thales.com"
+  private val EmailSubject: String = "Reset Your Password"
 
   def create[F[_]: MonadCancelThrow](
       repoService: RepositoryService,

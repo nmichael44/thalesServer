@@ -223,6 +223,10 @@ private final class RepositoryServiceLive private extends RepositoryService:
     sql"delete from ResetUserPasswordTokens where hashedToken = ${hashedToken.value}".execToUnit
   end deleteResetUserPasswordToken
 
+  override def deleteResetUserPasswordTokensForUser(userId: UserId): ConnectionIO[Int] =
+    sql"delete from ResetUserPasswordTokens where userId = ${userId.value}".exec
+  end deleteResetUserPasswordTokensForUser
+
   override def deleteExpiredResetUserPasswordTokens(now: Instant): ConnectionIO[Int] =
     sql"delete from ResetUserPasswordTokens where expirationTime < $now".exec
   end deleteExpiredResetUserPasswordTokens

@@ -86,6 +86,8 @@ trait RepositoryService:
 
   def deleteResetUserPasswordToken(hashedToken: HashedResetPasswordToken): ConnectionIO[Unit]
 
+  def deleteResetUserPasswordTokensForUser(userId: UserId): ConnectionIO[Int]
+
   def deleteExpiredResetUserPasswordTokens(now: Instant): ConnectionIO[Int]
 
   def deleteOldLoginFailedAttempts(now: Instant, minutes: Int): ConnectionIO[Int]
