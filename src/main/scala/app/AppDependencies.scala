@@ -10,7 +10,7 @@ final class AppDependencies[F[_]](
     val uuidScope: TraceIdScope[F, Option[String]],
 
     // The services
-    val emailService: EmailService[F],
+    val emailService: EmailService,
     val externalApiClientService: ExternalApiClientService[F],
     val repositoryService: RepositoryService,
     val passwordHasherService: PasswordHasherService[F],

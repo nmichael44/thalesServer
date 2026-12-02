@@ -19,7 +19,7 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
     repoService: RepositoryService,
     xa: Transactor[F],
     uuidGen: UUIDGenerator[F],
-    emailService: EmailService[F],
+    emailService: EmailService,
     wu: WorkerTaskUtils[F],
 ) extends WorkerTask[F, JobKind.InitiateRecoveryOfUserPasswordRequest]:
   private def buildRecoveryEmail(user: UserInDb, rawToken: String): EmailMessage =
@@ -100,7 +100,7 @@ object InitiateRecoveryOfUserPassword:
       repoService: RepositoryService,
       xa: Transactor[F],
       uuidGen: UUIDGenerator[F],
-      emailService: EmailService[F],
+      emailService: EmailService,
       wu: WorkerTaskUtils[F],
   ): WorkerTask[F, JobKind.InitiateRecoveryOfUserPasswordRequest] =
     InitiateRecoveryOfUserPassword[F](repoService, xa, uuidGen, emailService, wu)
