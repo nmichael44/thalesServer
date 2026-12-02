@@ -2,6 +2,8 @@ package app.model
 
 import cats.kernel.Hash
 
+import scala.collection.immutable.BitSet
+
 import app.entrypoints.smithy.UserId
 
 object AppModel:
@@ -25,7 +27,7 @@ object AppModel:
 
   final case class AuthenticatedUser(
       userId: UserId,
-      permissions: java.util.BitSet,
+      permissions: BitSet,
       issuedAt: Long,
       origIat: Long,
       expiresAt: Long,

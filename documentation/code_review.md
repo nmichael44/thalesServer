@@ -388,14 +388,8 @@ In [`build.sbt`](../build.sbt):
 - **Recommendation:**
   In Cats Effect + http4s, requests already run on lightweight fibers. Prefer calling typed services directly behind a `Semaphore` / atomic counter (or http4s `MaxActiveRequests`) for bounded concurrency and `503` load shedding. If a job queue is kept, parameterize `JobKind[Res]` as a GADT so dispatch and return types are checked at compile time, and keep `jobExecution` cancelable (polling inside the worker loop with `guaranteeCase` completing the `Deferred` on cancellation).
 
-### 5.3 Mutable `java.util.BitSet` in Immutable Domain Model
-- **Where:**
-  - [`AppModel.AuthenticatedUser`](../src/main/scala/app/model/AppModel.scala#L26-L32)
-  - [`Permissions.scala`](../src/main/scala/app/auth/Permissions.scala#L50-L85)
-- **Issue:**
-  `AuthenticatedUser` is a public `final case class` stored in the shared `MemCache`, but exposes a mutable `java.util.BitSet`.
-- **Recommendation:**
-  Replace with `scala.collection.immutable.BitSet`.
+### 5.3 [RESOLVED] Mutable `java.util.BitSet` in Immutable Domain Model
+- **Status:** **Resolved** — Replaced `java.util.BitSet` with `scala.collection.immutable.BitSet` in [`AppModel.AuthenticatedUser`](../src/main/scala/app/model/AppModel.scala#L28-L34), [`Permissions`](../src/main/scala/app/auth/Permissions.scala#L50-L85), and [`AuthServiceLive`](../src/main/scala/app/serviceslive/AuthServiceLive.scala#L215-L274) (preserving the little-endian Base64 JWT wire format).
 
 ### 5.4 Partial `Map.apply` Replacing Exhaustive ADT Pattern Matching
 - **Where:**

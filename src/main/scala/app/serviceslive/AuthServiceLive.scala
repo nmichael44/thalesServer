@@ -5,6 +5,7 @@ import cats.effect.Async
 import cats.syntax.all.*
 
 import java.util.Base64
+import scala.collection.immutable.BitSet
 import scala.util.control.NoStackTrace
 
 import AuthServiceLive.given
@@ -212,40 +213,71 @@ object AuthServiceLive:
     AuthServiceLive[F](appName, authConfig, clockService, boRepoService, xa, authUserMemCache, uuidGenerator)
   end create
 
-  private def permissionsToBitSet(perms: Seq[PermissionInDb]): java.util.BitSet =
-    val bs = java.util.BitSet()
-    perms.foreach(p => bs.set(p.permissionId.value.toInt))
-    bs
+  private def permissionsToBitSet(perms: Seq[PermissionInDb]): BitSet =
+    perms.view.map(_.permissionId.value.toInt).to(BitSet)
   end permissionsToBitSet
+
+  private val BytesPerLong: Int = java.lang.Long.BYTES
+  private val BitsPerByte: Int = java.lang.Byte.SIZE
+  private val ByteMask: Long = 0xffL
 
   private val urlEncoder: Base64.Encoder = Base64.getUrlEncoder.withoutPadding
 
-  private def bitSetToString(bs: java.util.BitSet): String =
-    urlEncoder.encodeToString(bs.toByteArray)
+  private[serviceslive] def bitSetToString(bs: BitSet): String =
+    val words = bs.toBitMask
+    if words.isEmpty then ""
+    else
+      val rawBytes = new Array[Byte](words.length * BytesPerLong)
+      var idx = 0
+      var w = 0
+      while w < words.length do
+        var word = words(w)
+        var b = 0
+        while b < BytesPerLong do
+          rawBytes(idx) = (word & ByteMask).toByte
+          word >>>= BitsPerByte
+          idx += 1
+          b += 1
+        w += 1
+      var trimmedLen = rawBytes.length
+      while trimmedLen > 0 && rawBytes(trimmedLen - 1) == 0 do trimmedLen -= 1
+      val bytes = if trimmedLen == rawBytes.length then rawBytes else rawBytes.take(trimmedLen)
+      urlEncoder.encodeToString(bytes)
   end bitSetToString
 
   private val urlDecoder: Base64.Decoder = Base64.getUrlDecoder
 
-  private def stringToBitSet(s: String): java.util.BitSet =
-    java.util.BitSet.valueOf(urlDecoder.decode(s))
+  private[serviceslive] def stringToBitSet(s: String): BitSet =
+    val bytes = urlDecoder.decode(s)
+    if bytes.isEmpty then BitSet.empty
+    else
+      val numWords = (bytes.length + BytesPerLong - 1) / BytesPerLong
+      val words = new Array[Long](numWords)
+      var i = 0
+      while i < bytes.length do
+        val wordIdx = i / BytesPerLong
+        val bitShift = (i % BytesPerLong) * BitsPerByte
+        words(wordIdx) |= (bytes(i).toLong & ByteMask) << bitShift
+        i += 1
+      BitSet.fromBitMaskNoCopy(words)
   end stringToBitSet
 
-  private given bitSetCodec: JsonValueCodec[java.util.BitSet] = new JsonValueCodec[java.util.BitSet]:
-    override def decodeValue(in: JsonReader, default: java.util.BitSet): java.util.BitSet =
+  private given bitSetCodec: JsonValueCodec[BitSet] = new JsonValueCodec[BitSet]:
+    override def decodeValue(in: JsonReader, default: BitSet): BitSet =
       import scala.language.unsafeNulls
       stringToBitSet(in.readString(null))
     end decodeValue
 
-    override def encodeValue(x: java.util.BitSet, out: JsonWriter): Unit =
+    override def encodeValue(x: BitSet, out: JsonWriter): Unit =
       out.writeVal(bitSetToString(x))
     end encodeValue
 
-    override def nullValue: java.util.BitSet =
-      java.util.BitSet()
+    override def nullValue: BitSet =
+      BitSet.empty
     end nullValue
   end bitSetCodec
 
-  private final case class TokenPayload(permissions: java.util.BitSet, origIat: Long)
+  private final case class TokenPayload(permissions: BitSet, origIat: Long)
 
   private given tokenPayloadCodec: JsonValueCodec[TokenPayload] = JsonCodecMaker.make
 end AuthServiceLive
