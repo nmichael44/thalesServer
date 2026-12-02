@@ -72,7 +72,7 @@ trait RepositoryService:
 
   def updateUserRolesById(userId: UserId, roleIds: NonEmptyVector[RoleId]): ConnectionIO[Either[UpdateUserRolesByIdDbError, Unit]]
 
-  def updateUserPasswordInDb(userId: UserId, hashedPassword: HashedUserPassword): ConnectionIO[Int]
+  def updateUserPasswordInDb(userId: UserId, hashedPassword: HashedUserPassword, now: Instant): ConnectionIO[Int]
 
   def setMustResetUserPassword(userId: UserId, mustResetPassword: Boolean): ConnectionIO[Int]
 

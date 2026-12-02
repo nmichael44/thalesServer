@@ -3,6 +3,8 @@ package app.workerTasks
 import cats.data.{EitherT, NonEmptyVector}
 import cats.effect.MonadCancelThrow
 
+import java.time.Instant
+
 import app.JobSpecs.{JobKind, JobResult, ResetMyPasswordError}
 import app.entrypoints.smithy.{HashedUserPassword, UserId}
 import app.services.{PasswordHasherService, RepositoryService}
@@ -30,6 +32,7 @@ private final class ResetMyPassword[F[_]: MonadCancelThrow] private (
   private def resetMyPasswordDbProgram(
       hashedPassword: HashedUserPassword,
       userId: UserId,
+      now: Instant,
   ): EitherT[ConnectionIO, ResetMyPasswordError, Unit] =
     val userIdsVec = NonEmptyVector.one(userId)
 
@@ -39,7 +42,7 @@ private final class ResetMyPassword[F[_]: MonadCancelThrow] private (
         ResetMyPasswordError.FailedToUpdateUserRow(s"User (${userId.value}) not found."),
       )
       _ <- wu.failIfC(!userInDb.enabled, ResetMyPasswordError.UserNotEnabled)
-      cnt <- EitherT.liftF(repoService.updateUserPasswordInDb(userId, hashedPassword))
+      cnt <- EitherT.liftF(repoService.updateUserPasswordInDb(userId, hashedPassword, now))
       _ <- wu.failIfC(
         cnt != 1,
         ResetMyPasswordError.FailedToUpdateUserRow(s"Expected 1 row to be updated, but in fact updated $cnt."),
@@ -56,8 +59,9 @@ private final class ResetMyPassword[F[_]: MonadCancelThrow] private (
         _ <- wu.validatePassword(newPassword, ResetMyPasswordError.NewPasswordIsInvalid.apply)
         _ <- logComputingHashAndUpdatingDb
         hashedPassword <- EitherT.liftF(passwordHasherService.hashPassword(newPassword))
+        now <- wu.getNow
         _ <- logFetchingUserFromDb
-        _ <- resetMyPasswordDbProgram(hashedPassword, userId).transact(xa)
+        _ <- resetMyPasswordDbProgram(hashedPassword, userId, now).transact(xa)
       yield ()
 
     wu.toResult(program, JobResult.ResetMyPasswordResult.apply)

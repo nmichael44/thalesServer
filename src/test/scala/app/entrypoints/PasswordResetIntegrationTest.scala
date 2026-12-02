@@ -127,6 +127,26 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
         finally conn.close()
   end countOutboxEmailsForRecipient
 
+  private def getUserPasswordUpdateTime(userId: Long): IO[Instant] =
+    TU.getDbConnection.flatMap: conn =>
+      IO.blocking:
+        try
+          val stmt = conn.prepareStatement("select userPasswordUpdateTime from Users where userId = ?")
+          try
+            stmt.setLong(1, userId)
+            val rs = stmt.executeQuery()
+            rs.next()
+            val updateTime = rs.getTimestamp(1).nn.toInstant.nn
+            conn.commit()
+            updateTime
+          finally stmt.close()
+        catch
+          case e: Throwable =>
+            conn.rollback()
+            throw e
+        finally conn.close()
+  end getUserPasswordUpdateTime
+
   "Password Reset & Change Flow Integration" - {
     "should handle authenticated password change, password recovery, checking reset tokens, and resetting password successfully" in
       ThalesServer
@@ -139,10 +159,12 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
               .use: loginServices =>
                 for
                   // --- 1. Authenticated Password Change (ResetMyPassword) ---
+                  initialPasswordUpdateTime <- getUserPasswordUpdateTime(0L)
                   neoToken <- loginNeo(baseClient, originalPass)
                   authedClient = TU.mkAuthedClient(baseClient, neoToken)
                   _ <- userServicesResource(authedClient).use: userServices =>
                     userServices.resetMyPassword(authedChangedPass)
+                  passwordUpdateTimeAfterAuthedChange <- getUserPasswordUpdateTime(0L)
 
                   // Verify old password fails
                   loginOldFailRes <- loginNeoAttempt(loginServices, originalPass)
@@ -169,6 +191,7 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
 
                   // --- 4. Reset User Password (ResetUserPassword) ---
                   _ <- loginServices.resetUserPassword(token, recoveryResetPass)
+                  passwordUpdateTimeAfterRecoveryReset <- getUserPasswordUpdateTime(0L)
 
                   // Verify new login behavior
                   loginAuthedFailRes <- loginNeoAttempt(loginServices, authedChangedPass)
@@ -190,10 +213,12 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                 yield
                   loginOldFailRes.left.value shouldBe a[InvalidUserNameOrPassword]
                   newAuthedToken should not be empty
+                  passwordUpdateTimeAfterAuthedChange.isAfter(initialPasswordUpdateTime) shouldBe true
                   initialTokens shouldBe 0
                   tokensAfterRecovery shouldBe 1
                   loginAuthedFailRes.left.value shouldBe a[InvalidUserNameOrPassword]
                   loginNewSuccessToken should not be empty
+                  passwordUpdateTimeAfterRecoveryReset.isAfter(passwordUpdateTimeAfterAuthedChange) shouldBe true
                   deletedCount shouldBe 1
 
     "should not create a reset token or queue an email when a disabled user initiates password recovery" in

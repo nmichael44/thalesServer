@@ -31,7 +31,7 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
       userInDb <- EitherT.liftF(repoService.fetchUsersByUserIds(NonEmptyVector.one(userId)).map(_(userId)))
       _ <- wu.failIfC(expiry.isBefore(now), ResetUserPasswordError.InvalidToken)
       _ <- wu.failIfC(!userInDb.enabled, ResetUserPasswordError.UserNotEnabled)
-      cnt <- EitherT.liftF(repoService.updateUserPasswordInDb(userId, hashedPassword))
+      cnt <- EitherT.liftF(repoService.updateUserPasswordInDb(userId, hashedPassword, now))
       _ <- wu.failIfC(
         cnt != 1,
         ResetUserPasswordError.FailedToUpdateUserRow(s"Expected 1 row to be updated, but in fact updated $cnt."),
