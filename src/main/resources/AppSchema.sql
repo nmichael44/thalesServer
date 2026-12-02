@@ -128,8 +128,7 @@ VALUES (0, 'CanCreateUsers'),
        (8, 'CanResetMyPassword'),
        (9, 'CanCheckResetUserPasswordToken'),
        (10, 'CanSetMustResetUserPassword'),
-       (11, 'CanUpdateUserRoles'),
-       (12, 'CanSeeAllLiveSessions');
+       (11, 'CanUpdateUserRoles');
 
 create table RolePermissions
 (
@@ -154,7 +153,6 @@ values (0, 0),
        (0, 9),
        (0, 10),
        (0, 11),
-       (0, 12),
        (1, 0);
 
 create table UserRoles

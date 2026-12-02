@@ -5,9 +5,9 @@ import cats.effect.Async
 
 import app.JobSpecs.CheckResetUserPasswordTokenError.ExpiredToken
 import app.JobSpecs.CreateUserError.{BadPassword, InvalidParameters, UniquenessConstraintViolated}
-import app.JobSpecs.JobKind.{CheckResetUserPasswordTokenRequest, CreateUserRequest, FetchAllLiveSessionsRequest, FetchAllUsersAssociatedWithRolesRequest, FetchUserRoleIdsRequest, FetchUsersByLoginNamesRequest, FetchUsersByUserIdsRequest, ResetMyPasswordRequest, SetMustResetUserPasswordRequest, UpdateUserRolesByIdRequest}
+import app.JobSpecs.JobKind.{CheckResetUserPasswordTokenRequest, CreateUserRequest, FetchAllUsersAssociatedWithRolesRequest, FetchUserRoleIdsRequest, FetchUsersByLoginNamesRequest, FetchUsersByUserIdsRequest, ResetMyPasswordRequest, SetMustResetUserPasswordRequest, UpdateUserRolesByIdRequest}
 import app.JobSpecs.JobResult
-import app.JobSpecs.JobResult.{CheckResetUserPasswordTokenResult, CreateUserResult, FetchAllLiveSessionsResult, FetchAllUsersAssociatedWithRolesResult, FetchUsersByLoginNamesResult, FetchUsersByUserIdsResult, ResetMyPasswordResult, ResetUserPasswordResult, SetMustResetUserPasswordResult}
+import app.JobSpecs.JobResult.{CheckResetUserPasswordTokenResult, CreateUserResult, FetchAllUsersAssociatedWithRolesResult, FetchUsersByLoginNamesResult, FetchUsersByUserIdsResult, ResetMyPasswordResult, ResetUserPasswordResult, SetMustResetUserPasswordResult}
 import app.JobSpecs.ResetMyPasswordError.{FailedToUpdateUserRow, NewPasswordIsInvalid, UserNotEnabled}
 import app.JobSpecs.SetMustResetUserPasswordError
 import app.JobSpecs.UpdateUserRolesByIdError
@@ -15,9 +15,8 @@ import app.ThalesUtils.GenUtils as U
 import app.auth.Permissions
 import app.auth.Permissions.{CompiledPermissionAlgebra, PermissionAlgebra}
 import app.entrypoints.EntryPointUtils as EPU
-import app.entrypoints.smithy.{CreateUserOutput, FetchAllLiveSessionsOutput, FetchAllUsersAssociatedWithRolesOutput, FetchUserRoleIdsOutput, FetchUsersByLoginNamesOutput, FetchUsersByUserIdsOutput, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, User, UserId, UserIdList, UserInDb, UserPassword, UserServices, UserSession}
+import app.entrypoints.smithy.{CreateUserOutput, FetchAllUsersAssociatedWithRolesOutput, FetchUserRoleIdsOutput, FetchUsersByLoginNamesOutput, FetchUsersByUserIdsOutput, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, User, UserId, UserIdList, UserInDb, UserPassword, UserServices}
 import app.model.AppModel.AuthenticatedUser
-import app.model.JavaInstant
 
 private final class UserServicesSmithyEp[F[_]: Async as async] private (
     jobHandler: JobHandler[F],
@@ -178,38 +177,6 @@ private final class UserServicesSmithyEp[F[_]: Async as async] private (
   private val CheckResetUserPasswordTokenPermissionsAlg: CompiledPermissionAlgebra =
     PermissionAlgebra.Has(Permissions.CanCheckResetUserPasswordToken).compile
   end CheckResetUserPasswordTokenPermissionsAlg
-
-  override def fetchAllLiveSessions(): Kleisli[F, AuthenticatedUser, FetchAllLiveSessionsOutput] =
-    fetchAllLiveSessionsProgram
-  end fetchAllLiveSessions
-
-  private val fetchAllLiveSessionsProgram: Kleisli[F, AuthenticatedUser, FetchAllLiveSessionsOutput] =
-    def resultToResponse(jobResult: JobResult): F[FetchAllLiveSessionsOutput] =
-      jobResult match
-        case FetchAllLiveSessionsResult(sessionsVec) =>
-          async.pure(
-            FetchAllLiveSessionsOutput(
-              sessionsVec.view
-                .map(U.mapSecond(JavaInstant.apply))
-                .map(UserSession.apply)
-                .toVector,
-            ),
-          )
-        case _ => EPU.invalidResultType(epErrors, "FetchAllLiveSessions")
-    end resultToResponse
-
-    Kleisli: authUser =>
-      jobHandler.jobHandlerWithAuth(
-        authUser,
-        FetchAllLiveSessionsPermissionsAlg,
-        FetchAllLiveSessionsRequest,
-        resultToResponse,
-      )
-  end fetchAllLiveSessionsProgram
-
-  private val FetchAllLiveSessionsPermissionsAlg: CompiledPermissionAlgebra =
-    PermissionAlgebra.Has(Permissions.CanSeeAllLiveSessions).compile
-  end FetchAllLiveSessionsPermissionsAlg
 
   override def setMustResetUserPassword(userId: UserId, mustResetPassword: Boolean): Kleisli[F, AuthenticatedUser, Unit] =
     def resultToResponse(jobResult: JobResult): F[Unit] =

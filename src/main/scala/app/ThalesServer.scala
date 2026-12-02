@@ -65,7 +65,6 @@ private final class ThalesServer[F[_]: { Async as async, Logger as logger }] pri
   private val epErrors: EntryPointErrors[F] = EntryPointErrors.create[F]
   private val serverState: ServerState[F] = deps.serverState
   private val authService: AuthService[F] = deps.authService
-  private val clockService: ClockService[F] = deps.clockService
   private val uuidGen: UUIDGenerator[F] = deps.uuidGen
   private val uuidScope: TraceIdScope[F, Option[String]] = deps.uuidScope
 
@@ -153,7 +152,7 @@ private final class ThalesServer[F[_]: { Async as async, Logger as logger }] pri
 
   private def getNonAuthedRoutes: Resource[F, HttpRoutes[F]] =
     val loginRoutesService: LoginServices[F] =
-      LoginServicesSmithyEp.create(jobHandler, serverState, clockService, epErrors)
+      LoginServicesSmithyEp.create(jobHandler, epErrors)
 
     val res = SimpleRestJsonBuilder
       .routes(loginRoutesService)

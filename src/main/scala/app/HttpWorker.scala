@@ -32,7 +32,6 @@ object HttpWorker:
     private val apiClient: ExternalApiClientService[F] = deps.externalApiClientService
     private val passwordHasherService: PasswordHasherService[F] = deps.passwordHasherService
     private val authService: AuthService[F] = deps.authService
-    private val serverState: ServerState[F] = deps.serverState
     private val clockService: ClockService[F] = deps.clockService
     private val uuidGen: UUIDGenerator[F] = deps.uuidGen
     private val xa: Transactor[F] = deps.xa
@@ -83,7 +82,6 @@ object HttpWorker:
         w0(SetMustResetUserPassword.create(repoService, xa, wu)),
         w0(UpdateUserRolesById.create(repoService, xa, wu)),
         w0(FetchUserRoleIds.create(repoService, xa, wu)),
-        w1(FetchAllLiveSessionsRequest, FetchAllLiveSessions.create(repoService, xa, serverState, wu)),
         w1(FetchAllPermissionsRequest, FetchAllPermissions.create(repoService, xa, wu)),
         w1(FetchAllRolesRequest, FetchAllRoles.create(repoService, xa, wu)),
       )

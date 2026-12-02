@@ -14,7 +14,7 @@ import org.scalatest.matchers.should.Matchers
 
 import app.ThalesServer
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{DuplicateRoleIds, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices, UserSession}
+import app.entrypoints.smithy.{DuplicateRoleIds, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices}
 import app.model.JavaInstant
 import fs2.Stream
 import org.http4s.client.Client
@@ -86,10 +86,6 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
     userServices.checkResetUserPasswordToken(token).attempt
   end checkResetUserPasswordToken
 
-  private def fetchAllLiveSessions(userServices: UserServices[IO]): IO[Vector[UserSession]] =
-    userServices.fetchAllLiveSessions().map(_.userSessions)
-  end fetchAllLiveSessions
-
   "UserServices Integration" - {
     "All entry points" in {
       ThalesServer
@@ -140,7 +136,6 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
                 createdUserToRoleIds,
                 createdUserToRoleIdsAfterUpdate,
                 resForCheckResetUserPass,
-                liveSessions,
                 noSuchUserIdRes,
                 noSuchRoleIdsRes,
                 duplicateRoleIdsRes,
@@ -164,7 +159,6 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
                     createdUserToRoleIdsAfterUpdate <- fetchUserRoleIds(userServices, NonEmptyVector.of(createdUserId))
                     _ <- resetMyPassword(userServices, UserPassword("NewSecret123!"))
                     resForCheckResetUserPass <- checkResetUserPasswordToken(userServices, ResetPasswordToken("invalid-token"))
-                    liveSessions <- fetchAllLiveSessions(userServices)
 
                     // Some parallel tests
                     tasks = Vector(
@@ -172,13 +166,11 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
                       fetchUserByName(userServices, NonEmptyVector.of(u1)),
                       fetchUserById(userServices, NonEmptyVector.of(UserId(2L))),
                       fetchUserById(userServices, NonEmptyVector.of(UserId(3L))),
-                      fetchAllLiveSessions(userServices),
                       fetchAllUsersAssociatedWithRoles(userServices, NonEmptyVector.of(RoleId(0L))),
                       fetchAllUsersAssociatedWithRoles(userServices, NonEmptyVector.of(RoleId(1L))),
-                      fetchAllLiveSessions(userServices),
                     )
                     _ <- Stream
-                      .emits(Vector.fill(60)(tasks).flatten) // 60 * 7 = 420 requests to the sever
+                      .emits(Vector.fill(60)(tasks).flatten) // 60 * 6 = 360 requests to the server
                       .covary[IO]
                       .mapAsync(30)(identity) // executed 30 at a time.  There are some windows limits
                       .compile
@@ -192,7 +184,6 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
                     createdUserToRoleIds,
                     createdUserToRoleIdsAfterUpdate,
                     resForCheckResetUserPass,
-                    liveSessions,
                     noSuchUserIdRes,
                     noSuchRoleIdsRes,
                     duplicateRoleIdsRes,
@@ -238,8 +229,6 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
               duplicateRoleIdsRes.left.value shouldBe a[DuplicateRoleIds]
 
               resForCheckResetUserPass.left.value shouldBe a[InvalidOrMissingResetPasswordToken]
-
-              liveSessions.loneElement.userId.value shouldBe 0L
     }
   }
 end UserServicesIntegrationTest

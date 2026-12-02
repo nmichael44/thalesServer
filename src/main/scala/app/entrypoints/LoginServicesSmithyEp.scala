@@ -1,27 +1,16 @@
 package app.entrypoints
 
 import cats.effect.Async
-import cats.implicits.*
 
 import app.JobSpecs.{JobKind, JobResult, LoginError, ResetUserPasswordError}
 import app.ThalesUtils.GenUtils as U
 import app.entrypoints.EntryPointUtils as EPU
-import app.entrypoints.smithy.{LoginName, LoginOutput, LoginServices, ResetPasswordToken, UserId, UserPassword}
-import app.services.{ClockService, ServerState}
+import app.entrypoints.smithy.{LoginName, LoginOutput, LoginServices, ResetPasswordToken, UserPassword}
 
 private final class LoginServicesSmithyEp[F[_]: Async as async] private (
     jobHandler: JobHandler[F],
-    serverState: ServerState[F],
-    clockService: ClockService[F],
     epErrors: EntryPointErrors[F],
 ) extends LoginServices[F]:
-  private def updateLastAccess(userId: UserId): F[Unit] =
-    for
-      now <- clockService.nowInstant
-      _ <- serverState.lastAccess.update(_.updated(userId, now))
-    yield ()
-  end updateLastAccess
-
   private val loginErrorToResponse: Map[LoginError, F[LoginOutput]] =
     import U.->
 
@@ -37,7 +26,7 @@ private final class LoginServicesSmithyEp[F[_]: Async as async] private (
     def resultToResponse(jr: JobResult): F[LoginOutput] =
       jr match
         case JobResult.LoginResult(res) =>
-          res.fold(loginErrorToResponse.apply, (userId, token) => updateLastAccess(userId) *> async.pure(LoginOutput(token.value)))
+          res.fold(loginErrorToResponse.apply, (_, token) => async.pure(LoginOutput(token.value)))
         case _ => EPU.invalidResultType(epErrors, "Login")
     end resultToResponse
 
@@ -78,10 +67,8 @@ end LoginServicesSmithyEp
 object LoginServicesSmithyEp:
   def create[F[_]: Async](
       jobHandler: JobHandler[F],
-      serverState: ServerState[F],
-      clockService: ClockService[F],
       epErrors: EntryPointErrors[F],
   ): LoginServices[F] =
-    LoginServicesSmithyEp[F](jobHandler, serverState, clockService, epErrors)
+    LoginServicesSmithyEp[F](jobHandler, epErrors)
   end create
 end LoginServicesSmithyEp
