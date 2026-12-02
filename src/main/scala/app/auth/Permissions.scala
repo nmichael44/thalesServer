@@ -4,6 +4,8 @@ import cats.data.NonEmptyVector
 import cats.effect.kernel.Async
 import cats.syntax.all.*
 
+import scala.collection.immutable.BitSet
+
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
 import app.entrypoints.smithy.{PermissionId, PermissionInDb, PermissionName}
@@ -45,7 +47,7 @@ object Permissions:
     )
   end AllPermissions
 
-  private type UserPermissions = java.util.BitSet
+  private type UserPermissions = BitSet
 
   opaque type CompiledPermissionAlgebra = UserPermissions => Boolean
 
@@ -57,7 +59,7 @@ object Permissions:
 
     def compile: CompiledPermissionAlgebra =
       this match
-        case Has(permission) => _.get(permission.value.toInt)
+        case Has(permission) => _.contains(permission.value.toInt)
         case And(pas) =>
           val cpas = pas.view.map(_.compile).toList
           cpas match
@@ -77,7 +79,7 @@ object Permissions:
   end PermissionAlgebra
 
   extension (cpa: CompiledPermissionAlgebra)
-    def isSatisfiedBy(userPerms: java.util.BitSet): Boolean =
+    def isSatisfiedBy(userPerms: BitSet): Boolean =
       cpa(userPerms)
     end isSatisfiedBy
   end extension
