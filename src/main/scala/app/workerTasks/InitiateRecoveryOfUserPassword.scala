@@ -37,7 +37,14 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
                 .toRight(InitiateRecoveryOfUserPasswordError.NoSuchUser),
             ),
         )
-      _ <- EitherT.liftF(repoService.insertResetUserPasswordToken(hashedToken, user.userId, now.plusSeconds(900)))
+      _ <- wu.failIfC(!user.enabled, InitiateRecoveryOfUserPasswordError.UserNotEnabled)
+      _ <- EitherT.liftF(
+        repoService.insertResetUserPasswordToken(
+          hashedToken,
+          user.userId,
+          now.plusSeconds(InitiateRecoveryOfUserPassword.ResetTokenExpirationSeconds),
+        ),
+      )
     yield user
   end initiateRecoveryOfUserPasswordDbProgram
 
@@ -80,6 +87,8 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
 end InitiateRecoveryOfUserPassword
 
 object InitiateRecoveryOfUserPassword:
+  private val ResetTokenExpirationSeconds: Long = 900L
+
   def create[F[_]: MonadCancelThrow](
       repoService: RepositoryService,
       xa: Transactor[F],
