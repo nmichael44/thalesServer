@@ -144,19 +144,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.2 `ResetUserPassword` Runs Expensive Argon2 Hashing Before Validating the Reset Token
-- **Where:**
-  - [`ResetUserPassword.resetUserPassword`](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L48-L58)
-- **Issue:**
-  `resetUserPassword` is an **unauthenticated** endpoint. On
-  [line 53](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L53), it hashes `newPassword` with Argon2id
-  (`memory = 16384, iterations = 4`) **before** checking whether `hashedToken` even exists or is expired in
-  `ResetUserPasswordTokens` ([line 56](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L56)). An
-  unauthenticated attacker can flood `resetUserPassword` with bogus tokens and valid-format passwords to exhaust
-  CPU/memory via Argon2 hashing.
-- **Recommendation:**
-  Check token existence/expiration (and user enabled status) before running Argon2 hashing, or validate the token
-  first.
+### 2.2 [RESOLVED] `ResetUserPassword` Runs Expensive Argon2 Hashing Before Validating the Reset Token
+- **Status:** **Resolved** — Extracted `validateTokenAndUserDbProgram` in [`ResetUserPassword`](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L21-L65) to validate token existence, expiration, and `user.enabled` before invoking `passwordHasherService.hashPassword`, while re-validating inside the write transaction to avoid TOCTOU races.
 
 ---
 

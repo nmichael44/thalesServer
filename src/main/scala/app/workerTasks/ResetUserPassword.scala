@@ -7,7 +7,7 @@ import java.time.Instant
 
 import app.JobSpecs.{JobKind, JobResult, ResetUserPasswordError}
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedResetPasswordToken, HashedUserPassword}
+import app.entrypoints.smithy.{HashedResetPasswordToken, HashedUserPassword, UserId}
 import app.services.{PasswordHasherService, RepositoryService}
 import doobie.{ConnectionIO, Transactor}
 import doobie.implicits.*
@@ -18,19 +18,31 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
     passwordHasherService: PasswordHasherService[F],
     wu: WorkerTaskUtils[F],
 ) extends WorkerTask[F, JobKind.ResetUserPasswordRequest]:
+  private def validateTokenAndUserDbProgram(
+      hashedToken: HashedResetPasswordToken,
+      now: Instant,
+  ): EitherT[ConnectionIO, ResetUserPasswordError, UserId] =
+    for
+      (userId, expiry) <- EitherT.fromOptionF(
+        repoService.getResetUserPasswordTokenExpiry(hashedToken),
+        ResetUserPasswordError.InvalidToken,
+      )
+      _ <- wu.failIfC(expiry.isBefore(now), ResetUserPasswordError.InvalidToken)
+      userInDb <- EitherT.fromOptionF(
+        repoService.fetchUsersByUserIds(NonEmptyVector.one(userId)).map(_.get(userId)),
+        ResetUserPasswordError.InvalidToken,
+      )
+      _ <- wu.failIfC(!userInDb.enabled, ResetUserPasswordError.UserNotEnabled)
+    yield userId
+  end validateTokenAndUserDbProgram
+
   private def resetUserPasswordDbProgram(
       hashedToken: HashedResetPasswordToken,
       hashedPassword: HashedUserPassword,
       now: Instant,
   ): EitherT[ConnectionIO, ResetUserPasswordError, Unit] =
     for
-      (userId, expiry) <- EitherT.fromOptionF(
-        repoService.getResetUserPasswordTokenExpiry(hashedToken),
-        ResetUserPasswordError.InvalidToken,
-      )
-      userInDb <- EitherT.liftF(repoService.fetchUsersByUserIds(NonEmptyVector.one(userId)).map(_(userId)))
-      _ <- wu.failIfC(expiry.isBefore(now), ResetUserPasswordError.InvalidToken)
-      _ <- wu.failIfC(!userInDb.enabled, ResetUserPasswordError.UserNotEnabled)
+      userId <- validateTokenAndUserDbProgram(hashedToken, now)
       cnt <- EitherT.liftF(repoService.updateUserPasswordInDb(userId, hashedPassword, now))
       _ <- wu.failIfC(
         cnt != 1,
@@ -49,11 +61,13 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
       for
         _ <- wu.logCheckingValidityOfNewPassword
         _ <- wu.validatePassword(newPassword, ResetUserPasswordError.NewPasswordIsInvalid.apply)
-        _ <- wu.logComputingHashAndUpdatingDb
-        hashedPassword <- EitherT.liftF(passwordHasherService.hashPassword(newPassword))
         now <- wu.getNow
         _ <- wu.logFetchingUserFromDb
-        _ <- resetUserPasswordDbProgram(hashedToken, hashedPassword, now).transact(xa)
+        _ <- validateTokenAndUserDbProgram(hashedToken, now).transact(xa)
+        _ <- wu.logComputingHashAndUpdatingDb
+        hashedPassword <- EitherT.liftF(passwordHasherService.hashPassword(newPassword))
+        updateTime <- wu.getNow
+        _ <- resetUserPasswordDbProgram(hashedToken, hashedPassword, updateTime).transact(xa)
       yield ()
 
     wu.toResult(program, JobResult.ResetUserPasswordResult.apply)

@@ -14,7 +14,7 @@ import org.scalatest.matchers.should.Matchers
 import app.ThalesServer
 import app.ThalesUtils.GenUtils as U
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{InvalidUserNameOrPassword, LoginName, LoginServices, ResetPasswordToken, UserPassword, UserServices}
+import app.entrypoints.smithy.{InvalidOrMissingResetPasswordToken, InvalidUserNameOrPassword, LoginName, LoginServices, ResetPasswordToken, UserIsDisabled, UserPassword, UserServices}
 import org.http4s.client.Client
 import smithy4s.http4s.SimpleRestJsonBuilder
 
@@ -66,9 +66,8 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
         finally conn.close()
   end countTokensForUser
 
-  private def insertKnownToken(token: String, userId: Long): IO[Unit] =
+  private def insertKnownToken(token: String, userId: Long, expiry: Instant = Instant.now().plusSeconds(3600)): IO[Unit] =
     val hashedToken = U.hashStringUrlEncoded(token)
-    val expiry = Instant.now().plusSeconds(3600) // 1 hour
     TU.getDbConnection.flatMap: conn =>
       IO.blocking:
         try
@@ -241,5 +240,30 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   initialEmails shouldBe 0
                   tokensAfterRecovery shouldBe 0
                   emailsAfterRecovery shouldBe 0
+
+    "should reject resetUserPassword for missing tokens, expired tokens, and disabled users" in
+      ThalesServer
+        .createLogger[IO]
+        .flatMap: logger =>
+          val baseClientResource = TU.startServer(logger) *> TU.clientResource
+
+          baseClientResource.use: baseClient =>
+            TU.loginServicesResource(baseClient)
+              .use: loginServices =>
+                val expiredTokenStr = "expired-test-reset-token"
+                val disabledUserTokenStr = "disabled-user-test-reset-token"
+
+                for
+                  _ <- insertKnownToken(expiredTokenStr, 0L, Instant.now().minusSeconds(60))
+                  _ <- insertKnownToken(disabledUserTokenStr, disabledUserId)
+                  missingTokenRes <- loginServices.resetUserPassword(ResetPasswordToken("non-existent-token"), recoveryResetPass).attempt
+                  expiredTokenRes <- loginServices.resetUserPassword(ResetPasswordToken(expiredTokenStr), recoveryResetPass).attempt
+                  disabledUserRes <- loginServices.resetUserPassword(ResetPasswordToken(disabledUserTokenStr), recoveryResetPass).attempt
+                  _ <- clearTokensForUser(0L)
+                  _ <- clearTokensForUser(disabledUserId)
+                yield
+                  missingTokenRes.left.value shouldBe a[InvalidOrMissingResetPasswordToken]
+                  expiredTokenRes.left.value shouldBe a[InvalidOrMissingResetPasswordToken]
+                  disabledUserRes.left.value shouldBe a[UserIsDisabled]
   }
 end PasswordResetIntegrationTest
