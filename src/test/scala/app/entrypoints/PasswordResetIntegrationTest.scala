@@ -20,6 +20,9 @@ import smithy4s.http4s.SimpleRestJsonBuilder
 
 final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec with Matchers:
   private val neoLogin: LoginName = LoginName("neo")
+  private val disabledLogin: LoginName = LoginName("DisabledLoginName")
+  private val disabledUserId: Long = 2L
+  private val disabledUserEmail: String = "disabled@gmail.com"
   private val originalPass: UserPassword = UserPassword("AReal235711Secret!")
   private val authedChangedPass: UserPassword = UserPassword("NewAuthedSecretPass1!")
   private val recoveryResetPass: UserPassword = UserPassword("NewSuperSecurePass1!")
@@ -104,6 +107,26 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
         finally conn.close()
   end clearTokensForUser
 
+  private def countOutboxEmailsForRecipient(emailAddress: String): IO[Int] =
+    TU.getDbConnection.flatMap: conn =>
+      IO.blocking:
+        try
+          val stmt = conn.prepareStatement("select count(*) from EmailRecipients where emailAddress = ?")
+          try
+            stmt.setString(1, emailAddress)
+            val rs = stmt.executeQuery()
+            rs.next()
+            val count = rs.getInt(1)
+            conn.commit()
+            count
+          finally stmt.close()
+        catch
+          case e: Throwable =>
+            conn.rollback()
+            throw e
+        finally conn.close()
+  end countOutboxEmailsForRecipient
+
   "Password Reset & Change Flow Integration" - {
     "should handle authenticated password change, password recovery, checking reset tokens, and resetting password successfully" in
       ThalesServer
@@ -172,5 +195,26 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   loginAuthedFailRes.left.value shouldBe a[InvalidUserNameOrPassword]
                   loginNewSuccessToken should not be empty
                   deletedCount shouldBe 1
+
+    "should not create a reset token or queue an email when a disabled user initiates password recovery" in
+      ThalesServer
+        .createLogger[IO]
+        .flatMap: logger =>
+          val baseClientResource = TU.startServer(logger) *> TU.clientResource
+
+          baseClientResource.use: baseClient =>
+            TU.loginServicesResource(baseClient)
+              .use: loginServices =>
+                for
+                  initialTokens <- countTokensForUser(disabledUserId)
+                  initialEmails <- countOutboxEmailsForRecipient(disabledUserEmail)
+                  _ <- loginServices.initiateRecoveryOfUserPassword(disabledLogin)
+                  tokensAfterRecovery <- countTokensForUser(disabledUserId)
+                  emailsAfterRecovery <- countOutboxEmailsForRecipient(disabledUserEmail)
+                yield
+                  initialTokens shouldBe 0
+                  initialEmails shouldBe 0
+                  tokensAfterRecovery shouldBe 0
+                  emailsAfterRecovery shouldBe 0
   }
 end PasswordResetIntegrationTest
