@@ -198,8 +198,8 @@ private final class RepositoryServiceLive private extends RepositoryService:
     program.value
   end updateUserRolesById
 
-  override def updateUserPasswordInDb(userId: UserId, hashedPassword: HashedUserPassword): ConnectionIO[Int] =
-    sql"update Users set hashedPassword = ${hashedPassword.value}, mustResetPassword = false where userId = ${userId.value}".exec
+  override def updateUserPasswordInDb(userId: UserId, hashedPassword: HashedUserPassword, now: Instant): ConnectionIO[Int] =
+    sql"update Users set hashedPassword = ${hashedPassword.value}, mustResetPassword = false, userPasswordUpdateTime = $now where userId = ${userId.value}".exec
   end updateUserPasswordInDb
 
   override def setMustResetUserPassword(userId: UserId, mustResetPassword: Boolean): ConnectionIO[Int] =

@@ -139,19 +139,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ## 2. Medium-Severity Bugs & Domain Logic Issues
 
-### 2.1 `userPasswordUpdateTime` Column in `Users` Is Never Updated on Password Reset
-- **Where:**
-  - [`RepositoryServiceLive.updateUserPasswordInDb`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L201-L203)
-  - [`AppSchema.sql`](../src/main/resources/AppSchema.sql#L37)
-- **Issue:**
-  `updateUserPasswordInDb` executes:
-  ```scala
-  sql"""update Users set hashedPassword = ${hashedPassword.value}, mustResetPassword = false
-        where userId = ${userId.value}""".exec
-  ```
-  It never updates `userPasswordUpdateTime`, so `userPasswordUpdateTime` remains permanently equal to
-  `userCreationTime` even after [`ResetMyPassword`](../src/main/scala/app/workerTasks/ResetMyPassword.scala#L42) or
-  [`ResetUserPassword`](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L34).
+### 2.1 [RESOLVED] `userPasswordUpdateTime` Column in `Users` Is Never Updated on Password Reset
+- **Status:** **Resolved** — Updated `RepositoryService.updateUserPasswordInDb` / [`RepositoryServiceLive.updateUserPasswordInDb`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L201-L203) to accept `now: Instant` and set `userPasswordUpdateTime = $now`, passed `now` from [`ResetMyPassword`](../src/main/scala/app/workerTasks/ResetMyPassword.scala) and [`ResetUserPassword`](../src/main/scala/app/workerTasks/ResetUserPassword.scala), and added assertions in [`PasswordResetIntegrationTest`](../src/test/scala/app/entrypoints/PasswordResetIntegrationTest.scala).
 
 ---
 
