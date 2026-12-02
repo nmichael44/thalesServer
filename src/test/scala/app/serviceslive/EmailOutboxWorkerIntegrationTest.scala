@@ -14,6 +14,7 @@ import app.Database.DoobieUtils
 import app.entrypoints.TestUtils as TU
 import app.model.AppModel.EmailMessage
 import app.services.EmailService
+import doobie.implicits.*
 import doobie.util.transactor.Transactor
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.slf4j.Slf4jLogger
@@ -118,11 +119,12 @@ final class EmailOutboxWorkerIntegrationTest extends AsyncFreeSpec with AsyncIOS
         transactorResource,
       ).tupled.use: (logger, xa) =>
         implicit val implLogger: Logger[IO] = logger
-        val emailService: EmailService[IO] = EmailServiceLive.create[IO](repo, xa)
+        val emailService: EmailService = EmailServiceLive.create(repo)
 
         for
           // 1. Queue the test email using EmailService
-          emailId <- emailService.sendEmail(msg)
+          now <- IO.realTimeInstant
+          emailId <- emailService.queueEmail(msg, now).transact(xa)
 
           // Verify initially PENDING in the outbox
           initRowOpt <- getOutboxRow(emailId)
@@ -178,11 +180,12 @@ final class EmailOutboxWorkerIntegrationTest extends AsyncFreeSpec with AsyncIOS
       ).tupled.use { case (logger, xa) =>
         val attemptCounter = new java.util.concurrent.atomic.AtomicInteger(0)
         implicit val fakeLogger: Logger[IO] = EmailOutboxWorkerIntegrationTest.FakeLogger(logger, attemptCounter)
-        val emailService = EmailServiceLive.create[IO](repo, xa)
+        val emailService: EmailService = EmailServiceLive.create(repo)
 
         for
           // 1. Queue the test email using EmailService
-          emailId <- emailService.sendEmail(msg)
+          now <- IO.realTimeInstant
+          emailId <- emailService.queueEmail(msg, now).transact(xa)
 
           // 2. Start the outbox worker in the background with a 100ms polling interval and 0s backoff
           finalRow <- app.EmailOutboxWorker

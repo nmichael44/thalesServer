@@ -167,11 +167,12 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
         transactorResource,
       ).tupled.use { case (logger, xa) =>
         implicit val implLogger: Logger[IO] = logger
-        val emailService = EmailServiceLive.create[IO](repo, xa)
+        val emailService = EmailServiceLive.create(repo)
 
         for
-          // 1. Send first email using the EmailService wrapper and get its generated primary key directly
-          emailId1 <- emailService.sendEmail(msg)
+          // 1. Queue first email using EmailService and get its generated primary key directly
+          now1 <- IO.realTimeInstant
+          emailId1 <- emailService.queueEmail(msg, now1).transact(xa)
 
           // Direct JDBC assertions using the unique primary key emailId1 to verify table was updated as it should be
           count <- countEmailsInOutbox(emailId1)
@@ -194,8 +195,9 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
           // Verify no longer eligible for fetching
           eligibleAfterSent <- repo.fetchEligibleEmailsFromOutbox(sentTime.plusSeconds(3600), maxAttempts = 5, limit = 100).transact(xa)
 
-          // 4. Send second email (failure flow) using the EmailService wrapper and get its generated primary key directly
-          emailId2 <- emailService.sendEmail(msg2)
+          // 4. Queue second email (failure flow) using EmailService and get its generated primary key directly
+          now2 <- IO.realTimeInstant
+          emailId2 <- emailService.queueEmail(msg2, now2).transact(xa)
 
           failTime = Instant.now()
           nextRetry = failTime.plusSeconds(30)

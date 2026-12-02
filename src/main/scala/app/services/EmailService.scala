@@ -1,7 +1,10 @@
 package app.services
 
-import app.model.AppModel.EmailMessage
+import java.time.Instant
 
-trait EmailService[F[_]]:
-  def sendEmail(msg: EmailMessage): F[Long]
+import app.model.AppModel.EmailMessage
+import doobie.ConnectionIO
+
+trait EmailService:
+  def queueEmail(msg: EmailMessage, now: Instant): ConnectionIO[Long]
 end EmailService

@@ -439,7 +439,7 @@ object ThalesServer:
       passwordHasherService <- PasswordHasherServiceLive.create[F]
       authUserMemCache <- createAuthUserMemCache(appConfig.getAuthConfig)
     yield
-      val emailService = EmailServiceLive.create[F](repoService, xa)
+      val emailService = EmailServiceLive.create(repoService)
       val externalApiClientService = ExternalApiClientServiceLive.create[F](httpClient)
       val clockService = ClockServiceLive.create[F]
       val authService =

@@ -20,6 +20,7 @@ import smithy4s.http4s.SimpleRestJsonBuilder
 
 final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec with Matchers:
   private val neoLogin: LoginName = LoginName("neo")
+  private val neoEmail: String = "nmichael@gmail.com"
   private val disabledLogin: LoginName = LoginName("DisabledLoginName")
   private val disabledUserId: Long = 2L
   private val disabledUserEmail: String = "disabled@gmail.com"
@@ -172,8 +173,13 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
 
                   // --- 2. Initiate Recovery (InitiateRecoveryOfUserPassword) ---
                   initialTokens <- countTokensForUser(0L)
+                  initialEmails <- countOutboxEmailsForRecipient(neoEmail)
                   _ <- initiateRecoveryNeo(loginServices)
                   tokensAfterRecovery <- countTokensForUser(0L)
+                  // Initiating recovery a second time should replace the prior token rather than accumulate tokens
+                  _ <- initiateRecoveryNeo(loginServices)
+                  tokensAfterSecondRecovery <- countTokensForUser(0L)
+                  emailsAfterRecovery <- countOutboxEmailsForRecipient(neoEmail)
 
                   // --- 3. Check Reset Token (CheckResetUserPasswordToken) ---
                   knownToken = "known-test-reset-password-token"
@@ -214,7 +220,10 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   newAuthedToken should not be empty
                   passwordUpdateTimeAfterAuthedChange.isAfter(initialPasswordUpdateTime) shouldBe true
                   initialTokens shouldBe 0
+                  initialEmails shouldBe 0
                   tokensAfterRecovery shouldBe 1
+                  tokensAfterSecondRecovery shouldBe 1
+                  emailsAfterRecovery shouldBe 2
                   loginAuthedFailRes.left.value shouldBe a[InvalidUserNameOrPassword]
                   loginNewSuccessToken should not be empty
                   passwordUpdateTimeAfterRecoveryReset.isAfter(passwordUpdateTimeAfterAuthedChange) shouldBe true
