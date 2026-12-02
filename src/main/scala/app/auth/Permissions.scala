@@ -25,7 +25,6 @@ object Permissions:
   val CanCheckResetUserPasswordToken: PermissionId = PermissionId(9)
   val CanSetMustResetUserPassword: PermissionId = PermissionId(10)
   val CanUpdateUserRoles: PermissionId = PermissionId(11)
-  val CanSeeAllLiveSessions: PermissionId = PermissionId(12)
 
   private val AllPermissions: Map[PermissionId, PermissionInDb] =
     import PermissionMacros.mkPerm
@@ -35,7 +34,6 @@ object Permissions:
       mkPerm(CanSeeUsers),
       mkPerm(CanCreateRoles),
       mkPerm(CanDeleteRoles),
-      mkPerm(CanSeeAllLiveSessions),
       mkPerm(CanRenewJwtToken),
       mkPerm(CanSeeAllPermissions),
       mkPerm(CanSeeAllRoles),

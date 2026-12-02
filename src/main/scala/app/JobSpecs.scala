@@ -2,8 +2,6 @@ package app
 
 import cats.data.NonEmptyVector
 
-import java.time.Instant
-
 import app.entrypoints.smithy.{HashedResetPasswordToken, LoginName, PermissionId, PermissionInDb, ResetPasswordToken, Role, RoleId, RoleInDb, RoleName, User, UserId, UserInDb, UserPassword}
 import app.model.AppModel.{AuthenticatedUser, JwtToken}
 
@@ -40,7 +38,6 @@ object JobSpecs:
     case ResetUserPasswordRequest(token: ResetPasswordToken, newPassword: UserPassword) extends JobKind("ResetUserPasswordRequest")
 
     // Admin
-    case FetchAllLiveSessionsRequest extends JobKind("FetchAllLiveSessionsRequest")
     case FetchAllUsersAssociatedWithRolesRequest(roleIds: NonEmptyVector[RoleId]) extends JobKind("FetchAllUsersAssociatedWithRolesRequest")
   end JobKind
 
@@ -156,7 +153,6 @@ object JobSpecs:
     case SetMustResetUserPasswordResult(res: Either[SetMustResetUserPasswordError, Unit])
 
     // Admin
-    case FetchAllLiveSessionsResult(sessionsVec: Vector[(UserId, Instant)])
     case FetchAllUsersAssociatedWithRolesResult(roleIdToUsers: Map[RoleId, Vector[UserInDb]])
   end JobResult
 end JobSpecs

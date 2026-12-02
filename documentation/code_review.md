@@ -108,24 +108,32 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 1.6 [HIGH] `InitiateRecoveryOfUserPassword` Breaks Transactional Outbox Atomicity & Skips `user.enabled` Check
+### 1.6 [HIGH] `InitiateRecoveryOfUserPassword` Breaks Transactional Outbox Atomicity (Disabled-User Check Resolved)
 - **Where:**
   - [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L25-L75)
   - [`JobSpecs.InitiateRecoveryOfUserPasswordError`](../src/main/scala/app/JobSpecs.scala#L101-L104)
 - **Issue:**
-  1. **Two separate transactions:** Line 58 runs `initiateRecoveryOfUserPasswordDbProgram(...).transact(xa)` to insert
-     into `ResetUserPasswordTokens`, and then lines 59–71 call `emailService.sendEmail(...)`, which starts a **second
+  1. **Two separate transactions:** `initiateRecoveryOfUserPasswordDbProgram(...).transact(xa)` inserts
+     into `ResetUserPasswordTokens`, and then `emailService.sendEmail(...)` starts a **second
      transaction** ([`EmailServiceLive.scala:23-25`](../src/main/scala/app/serviceslive/EmailServiceLive.scala#L23-L25))
      to insert into `EmailOutbox`. This defeats the purpose of the transactional outbox pattern: if the second
      transaction fails or the server crashes between the two transactions, the token is committed to the DB, but the
      recovery email is never queued.
-  2. **Disabled user check missing:**
-     [`InitiateRecoveryOfUserPasswordError`](../src/main/scala/app/JobSpecs.scala#L101-L104) defines
-     `case UserNotEnabled`, but
-     [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L25-L42)
-     never checks `if !user.enabled`. Disabled users can still generate password reset tokens and receive reset emails.
+  2. **[RESOLVED] Disabled user check missing:** Resolved in PR #35 — [`InitiateRecoveryOfUserPassword`](../src/main/scala/app/workerTasks/InitiateRecoveryOfUserPassword.scala#L40) now fails with `InitiateRecoveryOfUserPasswordError.UserNotEnabled` before inserting a token or queueing an email, while preserving the anti-enumeration success response; covered by [`PasswordResetIntegrationTest`](../src/test/scala/app/entrypoints/PasswordResetIntegrationTest.scala#L199-L218).
   3. **Multiple active tokens per user:** Generating a new recovery token does not delete existing recovery tokens for
      that `userId` in `ResetUserPasswordTokens`.
+
+---
+
+### 1.7 [HIGH] `EmailOutboxWorker` Is Not Multi-Instance Safe and Dispatch Is Still a Stub
+- **Where:**
+  - [`EmailOutboxWorker.sendEmailToProvider`](../src/main/scala/app/EmailOutboxWorker.scala#L50-L52)
+  - [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L277-L287)
+- **Issue:**
+  1. `fetchEligibleEmailsFromOutbox` selects `PENDING` / eligible `FAILED` rows without `FOR UPDATE SKIP LOCKED` or an `IN_PROGRESS` claiming state. Running 2+ replicas of `thalesServer` behind a load balancer will cause multiple instances to pick up and send the same emails concurrently.
+  2. `sendEmailToProvider` is currently a logging stub (`[OUTBOX DISPATCH]`) even though `emil-common` / `emil-javamail` are declared in [`build.sbt`](../build.sbt#L62-L63).
+- **Recommendation:**
+  Claim rows atomically using `FOR UPDATE SKIP LOCKED` (or an `IN_PROGRESS` status with lease timeout) before dispatching, and wire up the real SMTP/email provider (or remove the unused `emil` dependencies until needed).
 
 ---
 
@@ -163,18 +171,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.3 `serverState.lastAccess` Unbounded Growth & Misleading `FetchAllLiveSessions` Semantics
-- **Where:**
-  - [`ServerStateLive`](../src/main/scala/app/serviceslive/ServerStateLive.scala#L16-L24)
-  - [`LoginServicesSmithyEp.updateLastAccess`](../src/main/scala/app/entrypoints/LoginServicesSmithyEp.scala#L18-L23)
-  - [`FetchAllLiveSessions`](../src/main/scala/app/workerTasks/FetchAllLiveSessions.scala#L20-L34)
-- **Issue:**
-  1. `serverState.lastAccess` (`Ref[F, Map[UserId, Instant]]`) is only updated upon login
-     ([`LoginServicesSmithyEp.scala:40`](../src/main/scala/app/entrypoints/LoginServicesSmithyEp.scala#L40)), never on
-     authenticated API calls or token renewals.
-  2. Entries in `lastAccess` are **never evicted or expired**. Every user who has ever logged in since server startup
-     remains in `lastAccess` forever and is returned by `fetchAllLiveSessions` as a "live session" even days after
-     their token expired.
+### 2.3 [RESOLVED] `serverState.lastAccess` Unbounded Growth & Misleading `FetchAllLiveSessions` Semantics
+- **Status:** **Resolved** — Removed `FetchAllLiveSessions` (including `UserSession` / `UserSessionList` from `thalesProtocol`, `CanSeeAllLiveSessions` from `Permissions` / `AppSchema.sql`, `FetchAllLiveSessions.scala`, and `lastAccess` from `ServerState` / `ServerStateLive` / `LoginServicesSmithyEp`).
 
 ---
 
@@ -388,3 +386,59 @@ In [`build.sbt`](../build.sbt):
    - `CreateRole` / `CreateUser` duplicate constraint violations and empty parameter errors
    - `X-Request-ID` propagation and generation
    - [`UUIDGenerator`](../src/main/scala/app/uuid/UUIDGenerator.scala) unit tests
+
+---
+
+## 5. Architecture & Functional Programming Assessment
+
+### 5.1 Notable Strengths
+- **Tagless-Final & Cats Fluency:** Clean `Kleisli` / natural transformation (`~>`) bridging between http4s `AuthMiddleware` and Smithy4s `SimpleRestJsonBuilder` ([`ThalesServer.bridgeSmithyAndHttp4s`](../src/main/scala/app/ThalesServer.scala#L134-L152)).
+- **Pure-FP Concurrent Data Structures:** [`MemCache`](../src/main/scala/app/mem_caches/MemCache.scala) is a well-crafted sharded LRU + TTL cache built on `Ref`, `Temporal`, monotonic clock offsets, and `Resource`-managed background cleanup.
+- **Composable Doobie Transactions:** [`RepositoryServiceLive`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala) returns `ConnectionIO[A]` so use cases compose multiple queries into atomic transactions, using `NonEmptyVector`, PostgreSQL `ANY($vec)`, and batch `updateMany`.
+- **Minimal Effect Constraints:** Business-logic tasks (e.g., [`Login`](../src/main/scala/app/workerTasks/Login.scala#L20), [`CreateUser`](../src/main/scala/app/workerTasks/CreateUser.scala#L17)) constrain `F[_]` to `MonadCancelThrow` rather than `Async`, and accumulate validation errors via `ValidatedNec`.
+- **Permission Algebra & Startup Integrity:** Composable `PermissionAlgebra` compiled to an `opaque type` predicate with startup verification against the DB ([`Permissions.scala`](../src/main/scala/app/auth/Permissions.scala#L54-L114), [`PermissionMacros.scala`](../src/main/scala/app/auth/PermissionMacros.scala)).
+- **Security Fundamentals:** Argon2id hashing offloaded via `sync.blocking`, timing-attack mitigation via `dummyHash` on login, SHA-256 hashing of reset tokens at rest, and rate-limiting failed logins even for non-existent usernames.
+
+### 5.2 Untyped Worker Queue, Reflection Dispatch & Uncancelable Job Execution
+- **Where:**
+  - [`HttpWorker`](../src/main/scala/app/HttpWorker.scala#L55-L162)
+  - [`JobSpecs`](../src/main/scala/app/JobSpecs.scala#L11-L162)
+  - [`UserServicesSmithyEp`](../src/main/scala/app/entrypoints/UserServicesSmithyEp.scala#L31-L43)
+- **Issue:**
+  1. **Type erasure & lost exhaustiveness:** Every HTTP request is boxed into `JobKind`, queued into `Queue[F, WorkerJob[F]]`, dispatched at runtime via `job.getClass` in `Map[Class[? <: JobKind], JobKind => F[JobResult]]` using `ClassTag` and `asInstanceOf[J]`, returned through a `Deferred`, and matched back to a concrete `JobResult` with a runtime fallback (`EPU.invalidResultType`) in every endpoint. Forgetting to register a `JobKind` compiles cleanly and fails at runtime.
+  2. **Uncancelable execution:** [`HttpWorker.createWorker`](../src/main/scala/app/HttpWorker.scala#L140-L162) wraps `poll(queue.take)` and the entire `jobExecution` inside `async.uncancelable`. Once a worker dequeues a job, it cannot be canceled on client disconnect or server shutdown.
+- **Recommendation:**
+  In Cats Effect + http4s, requests already run on lightweight fibers. Prefer calling typed services directly behind a `Semaphore` / atomic counter (or http4s `MaxActiveRequests`) for bounded concurrency and `503` load shedding. If a job queue is kept, parameterize `JobKind[Res]` as a GADT so dispatch and return types are checked at compile time, and keep `jobExecution` cancelable (polling inside the worker loop with `guaranteeCase` completing the `Deferred` on cancellation).
+
+### 5.3 Mutable `java.util.BitSet` in Immutable Domain Model
+- **Where:**
+  - [`AppModel.AuthenticatedUser`](../src/main/scala/app/model/AppModel.scala#L26-L32)
+  - [`Permissions.scala`](../src/main/scala/app/auth/Permissions.scala#L50-L85)
+- **Issue:**
+  `AuthenticatedUser` is a public `final case class` stored in the shared `MemCache`, but exposes a mutable `java.util.BitSet`.
+- **Recommendation:**
+  Replace with `scala.collection.immutable.BitSet`.
+
+### 5.4 Partial `Map.apply` Replacing Exhaustive ADT Pattern Matching
+- **Where:**
+  - [`LoginServicesSmithyEp.loginErrorToResponse`](../src/main/scala/app/entrypoints/LoginServicesSmithyEp.scala#L25-L40)
+  - [`HttpWorker.resultToDomainEventMap`](../src/main/scala/app/HttpWorker.scala#L104-L127)
+- **Issue:**
+  Mapping Scala 3 `enum` cases via `Map` + `.apply` bypasses the compiler's exhaustiveness check; adding a new enum case compiles without warning and can throw `NoSuchElementException` at runtime.
+- **Recommendation:**
+  Use standard exhaustive `match` expressions over the `enum`.
+
+### 5.5 Impure Constructor Throwing `AssertionError` & Misleading Doobie Comment in `AuthServiceLive`
+- **Where:**
+  - [`AuthServiceLive.jwtEncodingAlgorithm`](../src/main/scala/app/serviceslive/AuthServiceLive.scala#L42-L46)
+  - [`AuthServiceLive.getUserWithPermissions`](../src/main/scala/app/serviceslive/AuthServiceLive.scala#L169-L176)
+- **Issue:**
+  1. `jwtEncodingAlgorithm` throws `AssertionError` inside the class constructor instead of validating during PureConfig loading or returning `F[AuthService[F]]` / `Either` from a smart constructor.
+  2. The comment on lines 169–175 claims `dbProgram.transact(xa).value` rolls back on `None` whereas `dbProgram.value.transact(xa)` commits. In Doobie, `ConnectionIO` only rolls back on raised `Throwable` errors, not on `None` or `Left`.
+
+### 5.6 Premature Micro-Optimizations & Style Hygiene
+- **Where:**
+  - [`GenUtils.scala`](../src/main/scala/app/ThalesUtils/GenUtils.scala#L39-L137)
+  - Package names: `app.Config`, `app.Database`, `app.ThalesUtils`; resource filename typo `PoastgressDbCreation.txt`
+- **Issue:**
+  Custom `U.->`, `U.toMap`, `const1`–`const10`, and `EitherTFailIf` (with `asInstanceOf`) add non-standard indirection for negligible allocation savings in a Postgres-backed REST server. Also, `MemCacheTest` uses `IO.sleep` instead of `cats.effect.testkit.TestControl` even though `MemCache` already abstracts over `Temporal`.

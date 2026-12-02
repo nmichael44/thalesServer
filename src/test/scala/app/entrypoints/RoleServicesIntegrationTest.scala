@@ -76,7 +76,6 @@ final class RoleServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
             PermissionInDb(PermissionId(9), PermissionName("CanCheckResetUserPasswordToken")),
             PermissionInDb(PermissionId(10), PermissionName("CanSetMustResetUserPassword")),
             PermissionInDb(PermissionId(11), PermissionName("CanUpdateUserRoles")),
-            PermissionInDb(PermissionId(12), PermissionName("CanSeeAllLiveSessions")),
             PermissionInDb(PermissionId(0), PermissionName("CanCreateUsers")),
           )
 
