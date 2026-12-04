@@ -188,7 +188,7 @@ private final class RepositoryServiceLive private extends RepositoryService:
   end validateRoleIds
 
   private def insertUserRoles(userIdLong: Long, roleIdsVec: Vector[Long]): ConnectionIO[Unit] =
-    if roleIdsVec.isEmpty then ().pureCon
+    if roleIdsVec.isEmpty then doobie.FC.unit
     else
       val insertSql = "insert into UserRoles (userId, roleId) values (?, ?)"
       val dataToInsert = roleIdsVec.map((userIdLong, _))
