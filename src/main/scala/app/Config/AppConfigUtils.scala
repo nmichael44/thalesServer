@@ -71,7 +71,7 @@ object AppConfigUtils:
       private val authMemCacheCapacity: Int,
       private val authMemCacheNumShards: Int,
       private val authMemCacheCleanupDurationInSeconds: Int,
-  ):
+  ) derives ConfigReader:
     def getSecretKey: String = secretKey
 
     def getExpirationPeriodInSeconds: Long = expirationPeriodInSeconds

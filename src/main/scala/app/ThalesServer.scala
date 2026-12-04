@@ -250,14 +250,6 @@ private final class ThalesServer[F[_]: { Async as async, Logger as logger }] pri
   private def logi(s: String): F[Unit] =
     U.logi(ThalesServer.FiberName, s)
   end logi
-
-  private def loge(e: Throwable, uuid: String, s: String): F[Unit] =
-    U.loge(e, ThalesServer.FiberName, uuid, s)
-  end loge
-
-  private def logi(uuid: String, s: String): F[Unit] =
-    U.logi(ThalesServer.FiberName, uuid, s)
-  end logi
 end ThalesServer
 
 object ThalesServer:
@@ -276,8 +268,6 @@ object ThalesServer:
   end getServerHostIPPort
 
   private inline val FiberName = "http4sFiber"
-
-  private inline val AppVersion = "1.0"
 
   private inline val MainFiberName = "MainFiber"
 
@@ -460,7 +450,7 @@ object ThalesServer:
       (appConfig, deps)
   end dependenciesResource
 
-  private def createTopic[F[_]: Async](deps: AppDependencies[F]): Resource[F, Topic[F, DomainEvent]] =
+  private def createTopic[F[_]: Async]: Resource[F, Topic[F, DomainEvent]] =
     Resource.eval(Topic[F, DomainEvent])
   end createTopic
 
@@ -470,7 +460,7 @@ object ThalesServer:
       (config, deps) <- dependenciesResource[F]
       _ <- ResetUserPasswordTokensWorker.create(deps)
       _ <- EmailServiceLive.createEmailOutboxWorker(deps, config.getEmailOutboxWorkerConfig)
-      topic <- createTopic(deps)
+      topic <- createTopic[F]
       _ <- AuditLogUtils.createWorker[F](topic)
       _ <- HttpWorker.createWorkers[F](config, deps, topic)
       _ <- Login.createFailedAttemptsCleanupWorker[F](deps.repositoryService, deps.xa, deps.clockService)

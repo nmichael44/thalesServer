@@ -17,9 +17,7 @@ import org.typelevel.log4cats.Logger
 
 object EmailOutboxWorker:
   private inline val FiberName = "EmailOutboxWorker"
-  private val PollingInterval: FiniteDuration = 10.seconds
   private inline val MaxEmailsPerSweep = 128
-  private inline val BaseBackoffSeconds = 30
   private inline val MaxRetryAttempts = 5
   private val ProcessingLeaseDuration: FiniteDuration = 5.minutes
   private val ErrorCooldown: FiniteDuration = 1.minute

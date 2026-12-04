@@ -25,10 +25,6 @@ end UpdateUserRolesByIdDbError
 
 given CanEqual[UpdateUserRolesByIdDbError, UpdateUserRolesByIdDbError] = CanEqual.derived
 
-enum UpdateUserPasswordError:
-  case NoSuchUserId(userId: Long)
-end UpdateUserPasswordError
-
 trait RepositoryService:
   def createUser(
       loginName: LoginName,

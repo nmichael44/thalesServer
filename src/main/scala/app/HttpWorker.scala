@@ -29,7 +29,6 @@ object HttpWorker:
   private final class JobExecutor[F[_]: { Async as async, Logger }](deps: AppDependencies[F], auditLogTopic: Topic[F, DomainEvent]):
     private val repoService: RepositoryService = deps.repositoryService
     private val emailService = deps.emailService
-    private val apiClient: ExternalApiClientService[F] = deps.externalApiClientService
     private val passwordHasherService: PasswordHasherService[F] = deps.passwordHasherService
     private val authService: AuthService[F] = deps.authService
     private val clockService: ClockService[F] = deps.clockService
@@ -71,7 +70,7 @@ object HttpWorker:
         w0(FetchUsersByLoginNames.create(repoService, xa, wu)),
         w0(FetchUsersByUserIds.create(repoService, xa, wu)),
         w0(Login.create(repoService, xa, passwordHasherService, authService, wu)),
-        w0(RenewJwtToken.create(repoService, xa, authService, wu)),
+        w0(RenewJwtToken.create(authService)),
         w0(DeleteRoleById.create(repoService, xa, wu)),
         w0(FetchAllUsersAssociatedWithRoles.create(repoService, xa, wu)),
         w0(FetchRolesByIds.create(repoService, xa, wu)),

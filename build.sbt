@@ -15,10 +15,6 @@ val pureConfigCoreVersion = "0.17.10"
 val catsEffectTestingScalatestVersion = "1.8.0"
 val jwtVersion = "11.0.4"
 val password4jVersion = "1.8.4"
-val emilVersion = "0.20.0"
-val jMailVersion = "2.1.0"
-val catsRetryVersion = "4.0.0"
-val alloyCoreVersion = "0.3.38"
 val smithy4sVersion = "0.19.7"
 
 ThisBuild / version := "0.1.0-SNAPSHOT"
@@ -43,11 +39,9 @@ lazy val root = project
       "com.neo" %% "thalesprotocol" % "0.1.0-SNAPSHOT",
       "org.typelevel" %% "cats-core" % catsVersion,
       "org.typelevel" %% "cats-effect" % catsEffectVersion,
-      "com.github.cb372" %% "cats-retry" % catsRetryVersion,
       "org.postgresql" % "postgresql" % postgresVersion,
       "org.tpolecat" %% "doobie-core" % doobieVersion,
       "org.tpolecat" %% "doobie-postgres" % doobieVersion,
-      "org.tpolecat" %% "doobie-specs2" % doobieVersion,
       "org.tpolecat" %% "doobie-hikari" % doobieVersion,
       "org.http4s" %% "http4s-ember-client" % http4sVersion,
       "org.http4s" %% "http4s-dsl" % http4sVersion,
@@ -59,9 +53,6 @@ lazy val root = project
       "ch.qos.logback" % "logback-classic" % logbackVersion % Runtime,
       "com.github.jwt-scala" %% "jwt-core" % jwtVersion,
       "com.password4j" % "password4j" % password4jVersion,
-      "com.github.eikek" %% "emil-common" % emilVersion,
-      "com.github.eikek" %% "emil-javamail" % emilVersion,
-      "com.sanctionco.jmail" % "jmail" % jMailVersion,
       "com.disneystreaming.smithy4s" %% "smithy4s-http4s" % smithy4sVersion,
       "com.disneystreaming.smithy4s" %% "smithy4s-http4s-swagger" % smithy4sVersion,
       "org.typelevel" %% "cats-effect-testing-scalatest" % catsEffectTestingScalatestVersion % Test,
