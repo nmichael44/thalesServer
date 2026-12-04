@@ -176,6 +176,7 @@ create table ResetUserPasswordTokens
     expirationTime TIMESTAMPTZ not null
 );
 
+create index ResetUserPasswordTokens_userId_idx on ResetUserPasswordTokens (userId);
 create index ResetUserPasswordTokens_expirationTime_idx on ResetUserPasswordTokens (expirationTime);
 
 create table LoginFailedAttempts
@@ -184,7 +185,7 @@ create table LoginFailedAttempts
     failedAttemptTime TIMESTAMPTZ not null
 );
 
-create index LoginFailedAttempts_loginName_idx on LoginFailedAttempts (loginName);
+create index LoginFailedAttempts_loginName_failedAttemptTime_idx on LoginFailedAttempts (loginName, failedAttemptTime);
 create index LoginFailedAttempts_failedAttemptTime_idx on LoginFailedAttempts (failedAttemptTime);
 
 create table EmailOutbox
@@ -201,7 +202,9 @@ create table EmailOutbox
     errorMessage    TEXT
 );
 
-create index EmailOutbox_Status_NextAttempt_Idx on EmailOutbox (status, nextAttemptTime);
+create index EmailOutbox_Eligible_Idx
+    on EmailOutbox (status, nextAttemptTime, creationTime)
+    where status in ('PENDING', 'FAILED', 'PROCESSING');
 
 create table EmailRecipients
 (
