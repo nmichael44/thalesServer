@@ -14,8 +14,6 @@ import app.Database.DoobieUtils
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
 import app.ThalesUtils.RequestHeaderUtils
-import app.audit_log.AuditLogUtils
-import app.audit_log.AuditLogUtils.DomainEvent
 import app.auth.Permissions
 import app.entrypoints.{EntryPointErrors, JobHandler, LoginServicesSmithyEp, PermissionServicesSmithyEp, RenewTokenServicesSmithyEp, RoleServicesSmithyEp, UserServicesSmithyEp}
 import app.entrypoints.smithy.{LoginServices, PermissionServices, RenewTokenServices, RoleServices, UserServices}
@@ -29,7 +27,6 @@ import app.workerTasks.Login
 import com.comcast.ip4s.{Ipv4Address, Port}
 import doobie.hikari.HikariTransactor
 import fs2.compression.Compression
-import fs2.concurrent.Topic
 import fs2.io.net.Network
 import fs2.io.net.tls.*
 import org.http4s
@@ -450,19 +447,13 @@ object ThalesServer:
       (appConfig, deps)
   end dependenciesResource
 
-  private def createTopic[F[_]: Async]: Resource[F, Topic[F, DomainEvent]] =
-    Resource.eval(Topic[F, DomainEvent])
-  end createTopic
-
   // Not private because it is used in testing.
   def applicationResource[F[_]: { Async, Env, Network, Compression, Logger }]: Resource[F, (http4s.server.Server, AppDependencies[F])] =
     for
       (config, deps) <- dependenciesResource[F]
       _ <- ResetUserPasswordTokensWorker.create(deps)
       _ <- EmailServiceLive.createEmailOutboxWorker(deps, config.getEmailOutboxWorkerConfig)
-      topic <- createTopic[F]
-      _ <- AuditLogUtils.createWorker[F](topic)
-      _ <- HttpWorker.createWorkers[F](config, deps, topic)
+      _ <- HttpWorker.createWorkers[F](config, deps)
       _ <- Login.createFailedAttemptsCleanupWorker[F](deps.repositoryService, deps.xa, deps.clockService)
       server <- createServerResource(config, deps)
     yield (server, deps)

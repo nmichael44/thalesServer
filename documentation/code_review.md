@@ -149,15 +149,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.5 `DomainEvent.PasswordReset` Is Defined in `AuditLogUtils` Policy But Never Emitted
-- **Where:**
-  - [`AuditLogUtils.DomainEvent`](../src/main/scala/app/audit_log/AuditLogUtils.scala#L13-L18)
-  - [`HttpWorker.resultToDomainEventMap`](../src/main/scala/app/HttpWorker.scala#L104-L123)
-- **Issue:**
-  `DomainEvent.PasswordReset(userId: UserId)` is defined on
-  [line 16 of `AuditLogUtils.scala`](../src/main/scala/app/audit_log/AuditLogUtils.scala#L16), but
-  `HttpWorker.resultToDomainEventMap` only maps `CreateUserRequest`, `CreateRoleRequest`, and `LoginRequest`. Password
-  resets via `ResetMyPassword` and `ResetUserPassword` never emit an audit log event.
+### 2.5 [RESOLVED] `DomainEvent.PasswordReset` Is Defined in `AuditLogUtils` Policy But Never Emitted
+- **Status:** **Resolved** — Removed `AuditLogUtils`, the in-memory `fs2.concurrent.Topic` audit log worker, and `HttpWorker.resultToDomainEventMap` since direct `log4cats` logging is already used across worker tasks.
 
 ---
 
@@ -313,8 +306,7 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ### 5.4 Partial `Map.apply` Replacing Exhaustive ADT Pattern Matching
 - **Where:**
-  - [`LoginServicesSmithyEp.loginErrorToResponse`](../src/main/scala/app/entrypoints/LoginServicesSmithyEp.scala#L25-L40)
-  - [`HttpWorker.resultToDomainEventMap`](../src/main/scala/app/HttpWorker.scala#L104-L127)
+  - [`LoginServicesSmithyEp.loginErrorToResponse`](../src/main/scala/app/entrypoints/LoginServicesSmithyEp.scala#L14-L31)
 - **Issue:**
   Mapping Scala 3 `enum` cases via `Map` + `.apply` bypasses the compiler's exhaustiveness check; adding a new enum case compiles without warning and can throw `NoSuchElementException` at runtime.
 - **Recommendation:**
