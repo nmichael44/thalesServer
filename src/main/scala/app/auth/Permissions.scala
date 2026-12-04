@@ -107,7 +107,7 @@ object Permissions:
       _ <- logVerifyingDbPermissionsIntegrity
       permissionsMapInDb <- loadDbPermissions(repositoryService, xa)
       _ <- async.whenA(permissionsMapInDb != AllPermissions)(
-        async.raiseError(AssertionError("The Permissions table in the database defers from that in the code.")),
+        async.raiseError(AssertionError("The Permissions table in the database differs from that in the code.")),
       )
       _ <- logDbPermissionsIntegrityVerified
     yield ()

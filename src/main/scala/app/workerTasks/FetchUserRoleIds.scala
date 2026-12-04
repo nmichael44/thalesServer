@@ -10,7 +10,7 @@ import app.services.RepositoryService
 import doobie.Transactor
 import doobie.implicits.*
 
-private final class FetchUserRoleIds[F[_]: MonadCancelThrow](
+private final class FetchUserRoleIds[F[_]: MonadCancelThrow] private (
     repoService: RepositoryService,
     xa: Transactor[F],
     wu: WorkerTaskUtils[F],
@@ -36,7 +36,7 @@ object FetchUserRoleIds:
       repoService: RepositoryService,
       xa: Transactor[F],
       wu: WorkerTaskUtils[F],
-  ): FetchUserRoleIds[F] =
+  ): WorkerTask[F, FetchUserRoleIdsRequest] =
     FetchUserRoleIds[F](repoService, xa, wu)
   end create
 end FetchUserRoleIds

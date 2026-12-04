@@ -17,18 +17,6 @@ private final class ResetMyPassword[F[_]: MonadCancelThrow] private (
     passwordHasherService: PasswordHasherService[F],
     wu: WorkerTaskUtils[F],
 ) extends WorkerTask[F, JobKind.ResetMyPasswordRequest]:
-  private val logFetchingUserFromDb: EitherT[F, Nothing, Unit] =
-    wu.logT("Fetching user and checking enable status. Writing new password.")
-  end logFetchingUserFromDb
-
-  private val logCheckingValidityOfNewPassword: EitherT[F, Nothing, Unit] =
-    wu.logT("Checking validity of new password...")
-  end logCheckingValidityOfNewPassword
-
-  private val logComputingHashAndUpdatingDb: EitherT[F, Nothing, Unit] =
-    wu.logT("Password is valid. Computing hash and updating db.")
-  end logComputingHashAndUpdatingDb
-
   private def resetMyPasswordDbProgram(
       hashedPassword: HashedUserPassword,
       userId: UserId,
@@ -55,12 +43,12 @@ private final class ResetMyPassword[F[_]: MonadCancelThrow] private (
 
     val program: EitherT[F, ResetMyPasswordError, Unit] =
       for
-        _ <- logCheckingValidityOfNewPassword
+        _ <- wu.logCheckingValidityOfNewPassword
         _ <- wu.validatePassword(newPassword, ResetMyPasswordError.NewPasswordIsInvalid.apply)
-        _ <- logComputingHashAndUpdatingDb
+        _ <- wu.logComputingHashAndUpdatingDb
         hashedPassword <- EitherT.liftF(passwordHasherService.hashPassword(newPassword))
         now <- wu.getNow
-        _ <- logFetchingUserFromDb
+        _ <- wu.logFetchingUserFromDb
         _ <- resetMyPasswordDbProgram(hashedPassword, userId, now).transact(xa)
       yield ()
 

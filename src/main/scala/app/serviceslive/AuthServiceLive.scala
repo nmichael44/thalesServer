@@ -12,6 +12,7 @@ import AuthServiceLive.given
 import app.Config.AppConfigUtils.AuthConfig
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
+import app.ThalesUtils.TimeUtils
 import app.entrypoints.smithy.{PermissionInDb, UserId, UserInDb}
 import app.mem_caches.MemCache
 import app.model.AppModel.{AuthenticatedUser, JwtToken}
@@ -139,7 +140,7 @@ private final class AuthServiceLive[F[_]: { Async as async, Logger }] private (
   end acceptCachedUser
 
   private def logCachingUserForDuration(duration: java.time.Duration): F[Unit] =
-    U.logi(s"Token is valid. Caching user in MemCache for duration (${duration.toReadableString}).")
+    U.logi(s"Token is valid. Caching user in MemCache for duration (${TimeUtils.durationToString(duration)}).")
   end logCachingUserForDuration
 
   private def addUserToCache(token: JwtToken, authUser: AuthenticatedUser): F[Unit] =

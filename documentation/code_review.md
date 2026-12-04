@@ -219,68 +219,11 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ## 3. Build, Configuration & Code Hygiene
 
-### 3.1 Unused Dependencies in `build.sbt`
-In [`build.sbt`](../build.sbt):
-1. `val alloyCoreVersion = "0.3.38"` ([line 21](../build.sbt#L21)) — unused version val.
-2. `"org.tpolecat" %% "doobie-specs2" % doobieVersion` ([line 50](../build.sbt#L50)) — unused dependency, and placed
-   in default (`compile`) scope rather than `Test`, bloating the assembly JAR with Specs2.
-3. `"com.github.cb372" %% "cats-retry" % catsRetryVersion` ([line 46](../build.sbt#L46)) — never imported or used.
-4. `"com.github.eikek" %% "emil-common"` & `"emil-javamail"` ([lines 62–63](../build.sbt#L62-L63)) — never imported or
-   used (`EmailOutboxWorker` currently logs `[OUTBOX DISPATCH]`).
-5. `"com.sanctionco.jmail" % "jmail" % jMailVersion` ([line 64](../build.sbt#L64)) — never imported or used.
-6. Untracked `org/` directory in workspace root (seen in `git status`).
+### 3.1 [RESOLVED] Unused Dependencies in `build.sbt`
+- **Status:** **Resolved** — Removed `alloyCoreVersion`, `doobie-specs2`, `cats-retry`, `emil-common`/`emil-javamail`, and `jmail` from [`build.sbt`](../build.sbt). (Note: untracked `org/` directory in workspace root is left for manual deletion.)
 
-### 3.2 Dead Code, Duplication & Minor Cleanup in `src/main/scala`
-- **[`EntryPointErrors.scala`](../src/main/scala/app/entrypoints/EntryPointErrors.scala):**
-  - Duplicate error methods:
-    - `authorizationError` ([line 24](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L24)) vs unused
-      `userForbiddenFromCallingEntryPoint` ([line 47](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L47))
-    - `usersPasswordIsInvalid` ([line 28](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L28)) vs unused
-      `passwordIsInvalid` ([line 74](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L74))
-    - `userMustLoginAgainTokenExpired` ([line 38](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L38)) vs
-      unused `renewalTimeHasExpired` ([line 102](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L102))
-    - `invalidOrMissingResetPasswordToken` ([line 33](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L33))
-      vs unused `resetPasswordTokenMissing` ([line 79](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L79))
-    - Unused `userIsUnAuthenticated` ([line 19](../src/main/scala/app/entrypoints/EntryPointErrors.scala#L19))
-- **Duplicate Duration Formatting:**
-  - [`ExtensionMethodUtils.toReadableString`](../src/main/scala/app/ThalesUtils/ExtensionMethodUtils.scala#L48-L63)
-    and [`TimeUtils.durationToString`](../src/main/scala/app/ThalesUtils/TimeUtils.scala#L6-L36) both format
-    `java.time.Duration`.
-- **Duplicate Log Values in [`ResetMyPassword`](../src/main/scala/app/workerTasks/ResetMyPassword.scala#L18-L28):**
-  - Redefines `logFetchingUserFromDb`, `logCheckingValidityOfNewPassword`, and `logComputingHashAndUpdatingDb` locally
-    instead of using the identical fields on
-    [`WorkerTaskUtils`](../src/main/scala/app/workerTasks/WorkerTaskUtils.scala#L55-L65) (which
-    [`ResetUserPassword`](../src/main/scala/app/workerTasks/ResetUserPassword.scala#L50-L55) uses).
-- **Unused Vals, Methods & Parameters:**
-  - [`EmailOutboxWorker.PollingInterval`](../src/main/scala/app/EmailOutboxWorker.scala#L20) and
-    [`BaseBackoffSeconds`](../src/main/scala/app/EmailOutboxWorker.scala#L22)
-  - [`MemCache.getSize`](../src/main/scala/app/mem_caches/MemCache.scala#L205-L207) and
-    [`MemCache.reportSize`](../src/main/scala/app/mem_caches/MemCache.scala#L209-L216)
-  - [`ThalesServer.loge`](../src/main/scala/app/ThalesServer.scala#L260-L262),
-    [`ThalesServer.logi(uuid, s)`](../src/main/scala/app/ThalesServer.scala#L264-L266),
-    [`ThalesServer.AppVersion`](../src/main/scala/app/ThalesServer.scala#L286), and unused `deps` parameter in
-    [`ThalesServer.createTopic`](../src/main/scala/app/ThalesServer.scala#L469)
-  - [`HttpWorker.JobExecutor.apiClient`](../src/main/scala/app/HttpWorker.scala#L32)
-  - [`RenewJwtToken`](../src/main/scala/app/workerTasks/RenewJwtToken.scala#L12-L15): unused constructor parameters
-    `repoService`, `xa`, `wu` and unused local `val userId`
-    ([line 30](../src/main/scala/app/workerTasks/RenewJwtToken.scala#L30))
-  - [`FetchAllLiveSessions`](../src/main/scala/app/workerTasks/FetchAllLiveSessions.scala#L18): unused constructor
-    parameter `wu`
-  - [`RepositoryService.UpdateUserPasswordError`](../src/main/scala/app/services/RepositoryService.scala#L28-L30):
-    unused enum
-  - [`DbUtils.scala`](../src/main/scala/app/ThalesUtils/DbUtils.scala#L67-L99):
-    `extension [K, V: Read](sql: Fragment)` attaches unused type parameters `[K, V: Read]` to `toVec`, `toOpt`,
-    `toSet`, `toUnique`, `exec`, and `execToUnit`; `toGroupedMapForV`
-    ([line 111](../src/main/scala/app/ThalesUtils/DbUtils.scala#L111)) is unused
-  - [`FetchUserRoleIds`](../src/main/scala/app/workerTasks/FetchUserRoleIds.scala#L13-L41): missing `private` on
-    constructor and `create` returns concrete `FetchUserRoleIds[F]` instead of
-    `WorkerTask[F, FetchUserRoleIdsRequest]`
-  - [`AuthConfig`](../src/main/scala/app/Config/AppConfigUtils.scala#L63-L71): only config case class missing
-    `derives ConfigReader`
-  - Typos: [`Permissions.scala:110`](../src/main/scala/app/auth/Permissions.scala#L110) (`"defers"` -> `"differs"`),
-    [`EntryPointUtils.scala:4`](../src/main/scala/app/entrypoints/EntryPointUtils.scala#L4)
-    (`entryPont` -> `entryPoint`), [`.scalafmt.conf:17`](../.scalafmt.conf#L17)
-    (`regex = "package*"` -> `"^package"`).
+### 3.2 [RESOLVED] Dead Code, Duplication & Minor Cleanup in `src/main/scala`
+- **Status:** **Resolved** — Removed unused duplicate methods in [`EntryPointErrors`](../src/main/scala/app/entrypoints/EntryPointErrors.scala), consolidated duration formatting on [`TimeUtils.durationToString`](../src/main/scala/app/ThalesUtils/TimeUtils.scala), reused `WorkerTaskUtils` log vals in [`ResetMyPassword`](../src/main/scala/app/workerTasks/ResetMyPassword.scala), removed unused vals/params in [`EmailOutboxWorker`](../src/main/scala/app/EmailOutboxWorker.scala), [`ThalesServer`](../src/main/scala/app/ThalesServer.scala), [`HttpWorker`](../src/main/scala/app/HttpWorker.scala), [`RenewJwtToken`](../src/main/scala/app/workerTasks/RenewJwtToken.scala), [`RepositoryService`](../src/main/scala/app/services/RepositoryService.scala), and [`DbUtils`](../src/main/scala/app/ThalesUtils/DbUtils.scala), tightened [`FetchUserRoleIds`](../src/main/scala/app/workerTasks/FetchUserRoleIds.scala) visibility/return type, added `derives ConfigReader` to [`AuthConfig`](../src/main/scala/app/Config/AppConfigUtils.scala), and fixed typos in [`Permissions`](../src/main/scala/app/auth/Permissions.scala), [`EntryPointUtils`](../src/main/scala/app/entrypoints/EntryPointUtils.scala), and [`.scalafmt.conf`](../.scalafmt.conf).
 
 ---
 

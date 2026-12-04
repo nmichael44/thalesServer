@@ -74,7 +74,9 @@ object DbUtils:
         .compile
         .fold(Map.empty[K, V])((m, e) => m.updated(fIdx(e), e))
     end toIdxMap
+  end extension
 
+  extension (sql: Fragment)
     def toVec[A: Read]: ConnectionIO[Vector[A]] =
       sql.query[A].to[Vector]
     end toVec
@@ -110,10 +112,6 @@ object DbUtils:
   end toGroupedMapImpl
 
   extension [K, V](v: Vector[(K, V)])
-    def toGroupedMapForV(allKeys: Vector[K]): MV[K, V] =
-      toGroupedMapImpl(v, allKeys)
-    end toGroupedMapForV
-
     def toGroupedMapForNev(allKeys: NonEmptyVector[K]): MV[K, V] =
       toGroupedMapImpl(v, allKeys.toVector)
     end toGroupedMapForNev

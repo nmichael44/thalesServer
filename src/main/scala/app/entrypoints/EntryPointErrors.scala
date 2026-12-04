@@ -15,11 +15,6 @@ final class EntryPointErrors[F[_]: Async as async] private ():
     async.raiseError(invalidUserNameOrPasswordEx)
   end invalidUserNameOrPassword
 
-  private val userIsUnAuthenticatedEx = UserIsUnAuthenticated("The current user does not have an valid token and cannot be authenticated.")
-  def userIsUnAuthenticated[T]: F[T] =
-    async.raiseError(userIsUnAuthenticatedEx)
-  end userIsUnAuthenticated
-
   private val authorizationErrorEx = UserForbiddenFromCallingEntryPoint("The user is not authorized to perform this action.")
   def authorizationError[T]: F[T] =
     async.raiseError(authorizationErrorEx)
@@ -42,11 +37,6 @@ final class EntryPointErrors[F[_]: Async as async] private ():
   def internalServerError[T](msg: String): F[T] =
     async.raiseError(new RuntimeException(msg) with NoStackTrace)
   end internalServerError
-
-  private val userForbiddenFromCallingEntryPointEx = UserForbiddenFromCallingEntryPoint("The user is forbidden from performing this action.")
-  def userForbiddenFromCallingEntryPoint[T]: F[T] =
-    async.raiseError(userForbiddenFromCallingEntryPointEx)
-  end userForbiddenFromCallingEntryPoint
 
   def invalidInputParameters[T](invalidParams: NonEmptyVector[(String, String)]): F[T] =
     async.raiseError(InvalidInputParameters(s"The parameters passed to entry point are invalid: ${U.paramsToStr(invalidParams)}."))
@@ -71,15 +61,6 @@ final class EntryPointErrors[F[_]: Async as async] private ():
     async.raiseError(userMustResetPasswordEx)
   end userMustResetPassword
 
-  def passwordIsInvalid[T](reasons: NonEmptyVector[String]): F[T] =
-    async.raiseError(PasswordIsInvalid(s"The given password was invalid: ${reasons.mkString("[", ", ", "]")}."))
-  end passwordIsInvalid
-
-  private val resetPasswordTokenMissingEx = ResetPasswordTokenMissing("The given reset-password-token was expired or missing from our database.")
-  def resetPasswordTokenMissing[T]: F[T] =
-    async.raiseError(resetPasswordTokenMissingEx)
-  end resetPasswordTokenMissing
-
   private val duplicateRoleNameEx = DuplicateRoleName("The given role name was already present in the database.")
   def duplicateRoleName[T]: F[T] =
     async.raiseError(duplicateRoleNameEx)
@@ -97,11 +78,6 @@ final class EntryPointErrors[F[_]: Async as async] private ():
   def roleHasUsers[T]: F[T] =
     async.raiseError(roleHasUsersEx)
   end roleHasUsers
-
-  private val renewalTimeHasExpiredEx = RenewalTimeHasExpired("The jwt token renewal time has expired.")
-  def renewalTimeHasExpired[T]: F[T] =
-    async.raiseError(renewalTimeHasExpiredEx)
-  end renewalTimeHasExpired
 
   private val tooManyLoginAttemptsEx = TooManyLoginAttempts("Too many login attempts within a small time interval.")
   def tooManyLoginAttempts[T]: F[T] =
