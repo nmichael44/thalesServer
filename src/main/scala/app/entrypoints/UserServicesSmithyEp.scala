@@ -218,16 +218,12 @@ private final class UserServicesSmithyEp[F[_]: Async as async] private (
     end resultToResponse
 
     Kleisli: authUser =>
-      NonEmptyVector
-        .fromVector(roleIds)
-        .fold(epErrors.invalidInputParameters(NonEmptyVector.one(("roleIds", "Role list cannot be empty")))) { nevRoleIds =>
-          jobHandler.jobHandlerWithAuth(
-            authUser,
-            UpdateUserRolesByIdPermissionsAlg,
-            UpdateUserRolesByIdRequest(userId, nevRoleIds),
-            resultToResponse,
-          )
-        }
+      jobHandler.jobHandlerWithAuth(
+        authUser,
+        UpdateUserRolesByIdPermissionsAlg,
+        UpdateUserRolesByIdRequest(userId, roleIds),
+        resultToResponse,
+      )
   end updateUserRolesById
 
   private val UpdateUserRolesByIdPermissionsAlg: CompiledPermissionAlgebra =

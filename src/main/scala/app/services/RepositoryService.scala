@@ -70,7 +70,7 @@ trait RepositoryService:
 
   def fetchUserRoleIds(userIds: NonEmptyVector[UserId]): ConnectionIO[Map[UserId, Vector[RoleId]]]
 
-  def updateUserRolesById(userId: UserId, roleIds: NonEmptyVector[RoleId]): ConnectionIO[Either[UpdateUserRolesByIdDbError, Unit]]
+  def updateUserRolesById(userId: UserId, roleIds: Vector[RoleId]): ConnectionIO[Either[UpdateUserRolesByIdDbError, Unit]]
 
   def updateUserPasswordInDb(userId: UserId, hashedPassword: HashedUserPassword, now: Instant): ConnectionIO[Int]
 
