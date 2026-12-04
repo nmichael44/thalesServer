@@ -50,11 +50,13 @@ object DbUtils:
 
   given Meta[OutboxStatus] = Meta[String].imap {
     case "PENDING" => OutboxStatus.Pending
+    case "PROCESSING" => OutboxStatus.Processing
     case "SENT" => OutboxStatus.Sent
     case "FAILED" => OutboxStatus.Failed
     case other => throw new IllegalArgumentException(s"Unknown OutboxStatus: $other")
   } {
     case OutboxStatus.Pending => "PENDING"
+    case OutboxStatus.Processing => "PROCESSING"
     case OutboxStatus.Sent => "SENT"
     case OutboxStatus.Failed => "FAILED"
   }

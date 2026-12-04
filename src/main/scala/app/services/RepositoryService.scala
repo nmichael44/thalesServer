@@ -108,7 +108,12 @@ trait RepositoryService:
       now: Instant,
   ): ConnectionIO[Long]
 
-  def fetchEligibleEmailsFromOutbox(now: Instant, maxAttempts: Int, limit: Int): ConnectionIO[Vector[EmailOutboxEntry]]
+  def fetchEligibleEmailsFromOutbox(
+      now: Instant,
+      leaseExpiry: Instant,
+      maxAttempts: Int,
+      limit: Int,
+  ): ConnectionIO[Vector[EmailOutboxEntry]]
 
   def markEmailAsSent(emailId: Long, now: Instant): ConnectionIO[Unit]
 

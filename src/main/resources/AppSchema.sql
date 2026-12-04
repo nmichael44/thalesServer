@@ -193,7 +193,7 @@ create table EmailOutbox
     fromAddress     TEXT NOT NULL,
     subject         TEXT NOT NULL,
     body            TEXT NOT NULL,
-    status          TEXT NOT NULL CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
+    status          TEXT NOT NULL CHECK (status IN ('PENDING', 'PROCESSING', 'SENT', 'FAILED')),
     attempts        INT NOT NULL DEFAULT 0,
     lastAttemptTime TIMESTAMPTZ,
     nextAttemptTime TIMESTAMPTZ NOT NULL,

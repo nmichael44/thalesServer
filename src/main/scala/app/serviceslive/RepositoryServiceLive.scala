@@ -278,52 +278,70 @@ private final class RepositoryServiceLive private extends RepositoryService:
     yield emailId
   end insertEmailIntoOutbox
 
-  override def fetchEligibleEmailsFromOutbox(now: Instant, maxAttempts: Int, limit: Int): ConnectionIO[Vector[EmailOutboxEntry]] =
+  override def fetchEligibleEmailsFromOutbox(
+      now: Instant,
+      leaseExpiry: Instant,
+      maxAttempts: Int,
+      limit: Int,
+  ): ConnectionIO[Vector[EmailOutboxEntry]] =
     val pendingStatus = OutboxStatus.Pending
+    val processingStatus = OutboxStatus.Processing
     val failedStatus = OutboxStatus.Failed
     for
-      outboxRows <- sql"""select emailId, fromAddress, subject, body, status, attempts, lastAttemptTime, nextAttemptTime, creationTime, errorMessage
-                          from EmailOutbox
-                          where status = $pendingStatus or (status = $failedStatus and attempts < $maxAttempts and nextAttemptTime <= $now)
-                          order by creationTime asc
-                          limit $limit"""
-        .query[(Long, String, String, String, OutboxStatus, Int, Option[Instant], Instant, Instant, Option[String])]
+      outboxRows <- sql"""with eligible as (
+                            select emailId
+                            from EmailOutbox
+                            where status = $pendingStatus
+                               or (status = $failedStatus and attempts < $maxAttempts and nextAttemptTime <= $now)
+                               or (status = $processingStatus and nextAttemptTime <= $now)
+                            order by creationTime asc
+                            limit $limit
+                            for update skip locked
+                          )
+                          update EmailOutbox e
+                          set status = $processingStatus,
+                              nextAttemptTime = $leaseExpiry
+                          from eligible
+                          where e.emailId = eligible.emailId
+                          returning e.emailId, e.fromAddress, e.subject, e.body, e.status, e.attempts,
+                                    e.lastAttemptTime, e.nextAttemptTime, e.creationTime, e.errorMessage"""
+        .query[RepositoryServiceLive.OutboxRow]
         .to[Vector]
 
-      emailIds = outboxRows.map(_._1)
+      emailIds = outboxRows.map(_.emailId)
 
       recipients <-
         if emailIds.nonEmpty then
           sql"""select emailId, emailAddress, recipientType
                 from EmailRecipients
                 where emailId = ANY($emailIds)"""
-            .query[(Long, String, RecipientType)]
+            .query[RepositoryServiceLive.RecipientRow]
             .to[Vector]
-        else Vector.empty[(Long, String, RecipientType)].pureCon
+        else Vector.empty[RepositoryServiceLive.RecipientRow].pureCon
     yield
-      val groupedRecipients = recipients.groupBy(_._1)
+      val groupedRecipients = recipients.groupBy(_.emailId)
 
-      outboxRows.map: (emailId, fromAddress, subject, body, status, attempts, lastAttemptTime, nextAttemptTime, creationTime, errorMessage) =>
-        val emailRecs = groupedRecipients(emailId)
-        val recsByType: Map[RecipientType, Vector[String]] = emailRecs.groupMap(_._3)(_._2)
+      outboxRows.map: row =>
+        val emailRecs = groupedRecipients.getOrElse(row.emailId, Vector.empty)
+        val recsByType: Map[RecipientType, Vector[String]] = emailRecs.groupMap(_.recipientType)(_.emailAddress)
         val tos = recsByType.getOrElse(RecipientType.To, Vector.empty)
         val ccs = recsByType.getOrElse(RecipientType.Cc, Vector.empty)
         val bccs = recsByType.getOrElse(RecipientType.Bcc, Vector.empty)
 
         EmailOutboxEntry(
-          emailId = emailId,
-          fromAddress = fromAddress,
+          emailId = row.emailId,
+          fromAddress = row.fromAddress,
           toAddresses = tos,
           ccAddresses = ccs,
           bccAddresses = bccs,
-          subject = subject,
-          body = body,
-          status = status,
-          attempts = attempts,
-          lastAttemptTime = lastAttemptTime,
-          nextAttemptTime = nextAttemptTime,
-          creationTime = creationTime,
-          errorMessage = errorMessage,
+          subject = row.subject,
+          body = row.body,
+          status = row.status,
+          attempts = row.attempts,
+          lastAttemptTime = row.lastAttemptTime,
+          nextAttemptTime = row.nextAttemptTime,
+          creationTime = row.creationTime,
+          errorMessage = row.errorMessage,
         )
   end fetchEligibleEmailsFromOutbox
 
@@ -349,6 +367,24 @@ private final class RepositoryServiceLive private extends RepositoryService:
 end RepositoryServiceLive
 
 object RepositoryServiceLive:
+  private final case class OutboxRow(
+      emailId: Long,
+      fromAddress: String,
+      subject: String,
+      body: String,
+      status: OutboxStatus,
+      attempts: Int,
+      lastAttemptTime: Option[Instant],
+      nextAttemptTime: Instant,
+      creationTime: Instant,
+      errorMessage: Option[String],
+  )
+
+  private final case class RecipientRow(
+      emailId: Long,
+      emailAddress: String,
+      recipientType: RecipientType,
+  )
 
   def create: RepositoryService =
     new RepositoryServiceLive
