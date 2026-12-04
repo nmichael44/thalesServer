@@ -203,7 +203,7 @@ create table EmailOutbox
 );
 
 create index EmailOutbox_Eligible_Idx
-    on EmailOutbox (status, nextAttemptTime, creationTime)
+    on EmailOutbox (status, nextAttemptTime)
     where status in ('PENDING', 'FAILED', 'PROCESSING');
 
 create table EmailRecipients
