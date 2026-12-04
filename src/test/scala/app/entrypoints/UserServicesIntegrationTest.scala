@@ -14,7 +14,7 @@ import org.scalatest.matchers.should.Matchers
 
 import app.ThalesServer
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{DuplicateRoleIds, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices}
+import app.entrypoints.smithy.{DuplicateRoleIds, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserForbiddenFromCallingEntryPoint, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices}
 import app.model.JavaInstant
 import fs2.Stream
 import org.http4s.client.Client
@@ -229,6 +229,35 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
               duplicateRoleIdsRes.left.value shouldBe a[DuplicateRoleIds]
 
               resForCheckResetUserPass.left.value shouldBe a[InvalidOrMissingResetPasswordToken]
+    }
+
+    "should allow clearing all roles and enforce authorization before validation on updateUserRolesById" in {
+      ThalesServer
+        .createLogger[IO]
+        .flatMap: logger =>
+          val baseClientResource = TU.startServer(logger) *> TU.clientResource
+          val (adminLogin, brentLogin) = (LoginName("neo"), LoginName("brent"))
+          val pass = UserPassword("AReal235711Secret!")
+          val brentUserId = UserId(1L)
+
+          baseClientResource.use: baseClient =>
+            for
+              adminClient <- TU.loginAndGetToken(baseClient, adminLogin, pass).map(TU.mkAuthedClient(baseClient, _))
+              brentClient <- TU.loginAndGetToken(baseClient, brentLogin, pass).map(TU.mkAuthedClient(baseClient, _))
+
+              // Unauthorized user passing empty roleIds should receive 403 Forbidden (not 400)
+              unauthRes <- userServicesResource(brentClient).use: brentUserServices =>
+                updateUserRolesByIdAttempt(brentUserServices, brentUserId, Vector.empty)
+
+              // Authorized admin clearing all roles from brent should succeed
+              rolesAfterClear <- userServicesResource(adminClient).use: adminUserServices =>
+                for
+                  _ <- updateUserRolesById(adminUserServices, brentUserId, Vector.empty)
+                  roles <- fetchUserRoleIds(adminUserServices, NonEmptyVector.one(brentUserId))
+                yield roles
+            yield
+              unauthRes.left.value shouldBe a[UserForbiddenFromCallingEntryPoint]
+              rolesAfterClear(brentUserId.value.toString) shouldBe empty
     }
   }
 end UserServicesIntegrationTest

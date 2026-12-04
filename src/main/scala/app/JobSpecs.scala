@@ -18,7 +18,7 @@ object JobSpecs:
     case FetchRolesPermissionsByIdRequest(roleIds: NonEmptyVector[RoleId]) extends JobKind("FetchRolesPermissionsByIdRequest")
     case FetchAllPermissionsRequest extends JobKind("FetchAllPermissionsRequest")
     case FetchUserRoleIdsRequest(userIds: NonEmptyVector[UserId]) extends JobKind("FetchUserRoleIdsRequest")
-    case UpdateUserRolesByIdRequest(userId: UserId, roleIds: NonEmptyVector[RoleId]) extends JobKind("UpdateUserRolesByIdRequest")
+    case UpdateUserRolesByIdRequest(userId: UserId, roleIds: Vector[RoleId]) extends JobKind("UpdateUserRolesByIdRequest")
 
     // Login and JWT management
     case LoginRequest(loginName: LoginName, password: UserPassword) extends JobKind("LoginRequest")

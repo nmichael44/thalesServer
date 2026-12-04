@@ -159,40 +159,52 @@ private final class RepositoryServiceLive private extends RepositoryService:
 
   private type R = EitherT[ConnectionIO, UpdateUserRolesByIdDbError, Unit]
 
-  private val allRolesIdsFoundInDb: R = EitherT.rightT(())
+  private val unitR: R = EitherT.rightT(())
 
   private val rolesIdsNotFoundInDb: NonEmptyVector[RoleId] => R =
     missingRoles => EitherT.leftT(UpdateUserRolesByIdDbError.NoSuchRoleIds(missingRoles))
   end rolesIdsNotFoundInDb
 
-  override def updateUserRolesById(userId: UserId, roleIds: NonEmptyVector[RoleId]): ConnectionIO[Either[UpdateUserRolesByIdDbError, Unit]] =
+  private def ensureUserExists(userIdLong: Long): R =
+    EitherT(
+      sql"select exists (select 1 from Users where userId = $userIdLong)"
+        .toUnique[Boolean]
+        .map(ue => Either.cond(ue, (), UpdateUserRolesByIdDbError.NoSuchUserId)),
+    )
+  end ensureUserExists
+
+  private def validateRoleIds(roleIds: Vector[RoleId], roleIdsVec: Vector[Long]): R =
+    if roleIds.isEmpty then unitR
+    else
+      for
+        validRoleIdsSet <- EitherT.liftF(
+          sql"select roleId from Roles where roleId = ANY($roleIdsVec)"
+            .toSet[RoleId],
+        )
+        _ <- NonEmptyVector
+          .fromVector(roleIds.filterNot(validRoleIdsSet.contains))
+          .fold(unitR)(rolesIdsNotFoundInDb)
+      yield ()
+  end validateRoleIds
+
+  private def insertUserRoles(userIdLong: Long, roleIdsVec: Vector[Long]): ConnectionIO[Unit] =
+    if roleIdsVec.isEmpty then doobie.FC.unit
+    else
+      val insertSql = "insert into UserRoles (userId, roleId) values (?, ?)"
+      val dataToInsert = roleIdsVec.map((userIdLong, _))
+      doobie.Update[(Long, Long)](insertSql).updateMany(dataToInsert).void
+  end insertUserRoles
+
+  override def updateUserRolesById(userId: UserId, roleIds: Vector[RoleId]): ConnectionIO[Either[UpdateUserRolesByIdDbError, Unit]] =
     val roleIdsVec = roleIds.view.map(_.value).toVector
     val userIdLong = userId.value
 
     val program: R =
       for
-        _ <- EitherT(
-          sql"select exists (select 1 from Users where userId = ${userId.value})"
-            .toUnique[Boolean]
-            .map(ue => Either.cond(ue, (), UpdateUserRolesByIdDbError.NoSuchUserId)),
-        )
-
-        validRoleIdsSet <- EitherT.liftF(
-          sql"select roleId from Roles where roleId = ANY($roleIdsVec)"
-            .toSet[RoleId],
-        )
-
-        _ <- NonEmptyVector
-          .fromVector(roleIds.filterNot(validRoleIdsSet.contains))
-          .fold(allRolesIdsFoundInDb)(rolesIdsNotFoundInDb)
-
+        _ <- ensureUserExists(userIdLong)
+        _ <- validateRoleIds(roleIds, roleIdsVec)
         _ <- EitherT.liftF(sql"delete from UserRoles where userId = $userIdLong".exec)
-        _ <- EitherT.liftF[ConnectionIO, UpdateUserRolesByIdDbError, Unit] {
-          val insertSql = "insert into UserRoles (userId, roleId) values (?, ?)"
-          val dataToInsert = roleIdsVec.map((userIdLong, _))
-
-          doobie.Update[(Long, Long)](insertSql).updateMany(dataToInsert).void
-        }
+        _ <- EitherT.liftF(insertUserRoles(userIdLong, roleIdsVec))
       yield ()
 
     program.value

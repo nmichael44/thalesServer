@@ -144,15 +144,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.4 `UpdateUserRolesById` Performs Input Validation Before Authorization & Disallows Clearing All Roles
-- **Where:**
-  - [`UserServicesSmithyEp.updateUserRolesById`](../src/main/scala/app/entrypoints/UserServicesSmithyEp.scala#L253-L263)
-- **Issue:**
-  1. When `roleIds` is empty, `updateUserRolesById` raises `epErrors.invalidInputParameters` (HTTP 400) **before**
-     calling `jobHandler.jobHandlerWithAuth` (which checks `UpdateUserRolesByIdPermissionsAlg` and logs the trace ID).
-     An unauthorized user receives a 400 instead of 403 Forbidden, and the rejection happens outside `JobHandler`.
-  2. Requiring `NonEmptyVector.fromVector(roleIds)` makes it impossible to strip all roles from a user (even though
-     the Smithy contract takes a potentially empty `Vector[RoleId]`).
+### 2.4 [RESOLVED] `UpdateUserRolesById` Performs Input Validation Before Authorization & Disallows Clearing All Roles
+- **Status:** **Resolved** — Changed `UpdateUserRolesByIdRequest` and `RepositoryService.updateUserRolesById` to accept `Vector[RoleId]`, removed the pre-auth `NonEmptyVector` check in [`UserServicesSmithyEp.updateUserRolesById`](../src/main/scala/app/entrypoints/UserServicesSmithyEp.scala#L220-L227) so `jobHandlerWithAuth` always runs first, allowed clearing all roles with `Vector.empty`, and added integration test coverage in [`UserServicesIntegrationTest`](../src/test/scala/app/entrypoints/UserServicesIntegrationTest.scala).
 
 ---
 
