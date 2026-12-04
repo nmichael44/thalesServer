@@ -116,15 +116,14 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 1.7 [HIGH] `EmailOutboxWorker` Is Not Multi-Instance Safe and Dispatch Is Still a Stub
+### 1.7 [HIGH] `EmailOutboxWorker` Dispatch Is Still a Stub (Multi-Instance Claiming Resolved)
 - **Where:**
-  - [`EmailOutboxWorker.sendEmailToProvider`](../src/main/scala/app/EmailOutboxWorker.scala#L50-L52)
-  - [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L277-L287)
+  - [`EmailOutboxWorker.sendEmailToProvider`](../src/main/scala/app/EmailOutboxWorker.scala#L50-L53)
 - **Issue:**
-  1. `fetchEligibleEmailsFromOutbox` selects `PENDING` / eligible `FAILED` rows without `FOR UPDATE SKIP LOCKED` or an `IN_PROGRESS` claiming state. Running 2+ replicas of `thalesServer` behind a load balancer will cause multiple instances to pick up and send the same emails concurrently.
+  1. **[RESOLVED] Multi-instance claiming:** Added `OutboxStatus.Processing` (`'PROCESSING'` in `AppSchema.sql` and `DbUtils.scala`) and updated [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L281-L307) to atomically claim eligible rows using `for update skip locked` with a 5-minute lease (`nextAttemptTime = $leaseExpiry`) and automatic crash-recovery reclamation; covered by [`EmailServiceLiveIntegrationTest`](../src/test/scala/app/serviceslive/EmailServiceLiveIntegrationTest.scala).
   2. `sendEmailToProvider` is currently a logging stub (`[OUTBOX DISPATCH]`) even though `emil-common` / `emil-javamail` are declared in [`build.sbt`](../build.sbt#L62-L63).
 - **Recommendation:**
-  Claim rows atomically using `FOR UPDATE SKIP LOCKED` (or an `IN_PROGRESS` status with lease timeout) before dispatching, and wire up the real SMTP/email provider (or remove the unused `emil` dependencies until needed).
+  Wire up the real SMTP/email provider when ready (or remove the unused `emil` dependencies until needed).
 
 ---
 
@@ -169,14 +168,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.6 Unsafe `Map.apply` in `RepositoryServiceLive.fetchEligibleEmailsFromOutbox`
-- **Where:**
-  - [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L300-L304)
-- **Issue:**
-  [Line 303](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L303) calls
-  `val emailRecs = groupedRecipients(emailId)`. If an `EmailOutbox` row ever lacks corresponding `EmailRecipients`
-  rows in the DB, `groupedRecipients(emailId)` throws `NoSuchElementException`, aborting the entire batch of 128
-  emails in `EmailOutboxWorker`. Using `groupedRecipients.getOrElse(emailId, Vector.empty)` avoids crashing the sweep.
+### 2.6 [RESOLVED] Unsafe `Map.apply` in `RepositoryServiceLive.fetchEligibleEmailsFromOutbox`
+- **Status:** **Resolved** — Replaced `groupedRecipients(emailId)` with `groupedRecipients.getOrElse(emailId, Vector.empty)` in [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L325).
 
 ---
 

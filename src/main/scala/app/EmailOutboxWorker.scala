@@ -21,6 +21,7 @@ object EmailOutboxWorker:
   private inline val MaxEmailsPerSweep = 128
   private inline val BaseBackoffSeconds = 30
   private inline val MaxRetryAttempts = 5
+  private val ProcessingLeaseDuration: FiniteDuration = 5.minutes
   private val ErrorCooldown: FiniteDuration = 1.minute
 
   def create[F[_]: { Async as async, Logger }](
@@ -36,7 +37,8 @@ object EmailOutboxWorker:
     val oneRun: F[Unit] =
       for
         now <- getNow
-        entries <- repoService.fetchEligibleEmailsFromOutbox(now, MaxRetryAttempts, MaxEmailsPerSweep).transact(xa)
+        leaseExpiry = now.plusNanos(ProcessingLeaseDuration.toNanos)
+        entries <- repoService.fetchEligibleEmailsFromOutbox(now, leaseExpiry, MaxRetryAttempts, MaxEmailsPerSweep).transact(xa)
         _ <- entries.traverseVoid(processEntry(_, now, repoService, xa, failedEmailRetryDelay))
       yield ()
 

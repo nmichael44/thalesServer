@@ -50,6 +50,7 @@ object AppModel:
 
   enum OutboxStatus derives CanEqual:
     case Pending
+    case Processing
     case Sent
     case Failed
   end OutboxStatus

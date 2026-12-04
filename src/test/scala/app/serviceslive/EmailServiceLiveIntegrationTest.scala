@@ -179,11 +179,22 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
           outboxRowOpt <- getOutboxRow(emailId1)
           recipientRows <- getRecipientRows(emailId1)
 
-          // 2. Fetch eligible emails from outbox
+          // 2. Claim eligible emails from outbox (transitions PENDING -> PROCESSING with lease)
           now = Instant.now()
-          eligible <- repo.fetchEligibleEmailsFromOutbox(now, maxAttempts = 5, limit = 100).transact(xa)
+          leaseExpiry = now.plusSeconds(300)
+          eligible <- repo.fetchEligibleEmailsFromOutbox(now, leaseExpiry, maxAttempts = 5, limit = 100).transact(xa)
           entryOpt = eligible.find(_.emailId == emailId1)
           entry = entryOpt.get
+
+          // Verify a second immediate claim does NOT double-claim the in-flight PROCESSING row
+          doubleClaimAttempt <- repo
+            .fetchEligibleEmailsFromOutbox(now.plusSeconds(1), leaseExpiry.plusSeconds(1), maxAttempts = 5, limit = 100)
+            .transact(xa)
+
+          // Verify crash recovery: after the lease expires, another worker CAN reclaim the PROCESSING row
+          reclaimedAfterLease <- repo
+            .fetchEligibleEmailsFromOutbox(leaseExpiry.plusSeconds(1), leaseExpiry.plusSeconds(301), maxAttempts = 5, limit = 100)
+            .transact(xa)
 
           // 3. Mark as sent
           sentTime = Instant.now()
@@ -193,7 +204,9 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
           outboxRowSentOpt <- getOutboxRow(emailId1)
 
           // Verify no longer eligible for fetching
-          eligibleAfterSent <- repo.fetchEligibleEmailsFromOutbox(sentTime.plusSeconds(3600), maxAttempts = 5, limit = 100).transact(xa)
+          eligibleAfterSent <- repo
+            .fetchEligibleEmailsFromOutbox(sentTime.plusSeconds(3600), sentTime.plusSeconds(3900), maxAttempts = 5, limit = 100)
+            .transact(xa)
 
           // 4. Queue second email (failure flow) using EmailService and get its generated primary key directly
           now2 <- IO.realTimeInstant
@@ -209,17 +222,23 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
 
           // 5. Verify retry timing behavior:
           // If query time is before nextRetry, it should NOT be eligible
-          eligibleBeforeRetry <- repo.fetchEligibleEmailsFromOutbox(nextRetry.minusSeconds(5), maxAttempts = 5, limit = 100).transact(xa)
+          eligibleBeforeRetry <- repo
+            .fetchEligibleEmailsFromOutbox(nextRetry.minusSeconds(5), nextRetry.plusSeconds(295), maxAttempts = 5, limit = 100)
+            .transact(xa)
 
           // If query time is at or after nextRetry, it SHOULD be eligible
-          eligibleAtRetry <- repo.fetchEligibleEmailsFromOutbox(nextRetry.plusSeconds(5), maxAttempts = 5, limit = 100).transact(xa)
+          eligibleAtRetry <- repo
+            .fetchEligibleEmailsFromOutbox(nextRetry.plusSeconds(5), nextRetry.plusSeconds(305), maxAttempts = 5, limit = 100)
+            .transact(xa)
 
           // 6. Verify max attempt boundary:
           // Mark email as failed with maximum allowed attempts
           _ <- repo.markEmailAsFailed(emailId2, failTime, attempts = 5, nextRetry, errMsg).transact(xa)
 
           // Even if nextRetry time has passed, it should NOT be fetched because attempts (5) >= maxAttempts (5)
-          eligibleExceededAttempts <- repo.fetchEligibleEmailsFromOutbox(nextRetry.plusSeconds(5), maxAttempts = 5, limit = 100).transact(xa)
+          eligibleExceededAttempts <- repo
+            .fetchEligibleEmailsFromOutbox(nextRetry.plusSeconds(5), nextRetry.plusSeconds(305), maxAttempts = 5, limit = 100)
+            .transact(xa)
 
           // Clean up specifically our two test emails by their unique generated primary keys
           _ <- clearEmailRow(emailId1)
@@ -260,7 +279,9 @@ final class EmailServiceLiveIntegrationTest extends AsyncFreeSpec with AsyncIOSp
           entry.toAddresses.toSet shouldBe Set("recipient1@thales.com", "recipient2@thales.com")
           entry.ccAddresses.toSet shouldBe Set("cc@thales.com")
           entry.bccAddresses.toSet shouldBe Set("bcc@thales.com")
-          entry.status shouldBe OutboxStatus.Pending
+          entry.status shouldBe OutboxStatus.Processing
+          doubleClaimAttempt shouldBe empty
+          reclaimedAfterLease.map(_.emailId) shouldBe Vector(emailId1)
 
           // Verify sent properties in DB
           outboxRowSentOpt.isDefined shouldBe true
