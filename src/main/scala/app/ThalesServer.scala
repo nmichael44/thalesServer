@@ -54,7 +54,7 @@ import smithy4s.http4s.SimpleRestJsonBuilder.RouterBuilder
 import smithy4s.http4s.swagger.docs
 import smithy4s.json.Json
 
-private final class ThalesServer[F[_]: { Async as async, Logger as logger }] private (
+private final class ThalesServer[F[_]: { Async as async, Logger as logger, Compression }] private (
     deps: AppDependencies[F],
     dsl: Http4sDsl[F],
     appConfig: AppConfig,
@@ -236,9 +236,25 @@ private final class ThalesServer[F[_]: { Async as async, Logger as logger }] pri
       resolveTraceId(req).flatMap(runWithTraceId(httpApp, req, _))
   end traceIdMiddleware
 
+  private val payloadTooLargeResponse: F[Response[F]] =
+    async.pure(Response[F](Status.PayloadTooLarge))
+  end payloadTooLargeResponse
+
+  private def handleEntityTooLarge(httpApp: HttpApp[F]): HttpApp[F] =
+    Kleisli: (req: Request[F]) =>
+      httpApp.run(req).recoverWith:
+        case _: EntityLimiter.EntityTooLarge => payloadTooLargeResponse
+  end handleEntityTooLarge
+
   private def mkHttpApp: Resource[F, HttpApp[F]] =
     def combineRoutes(nonAuthed: HttpRoutes[F], authed: HttpRoutes[F]): HttpApp[F] =
-      traceIdMiddleware(handleQueueFull(nonAuthed <+> authed).orNotFound)
+      traceIdMiddleware(
+        GZip(
+          handleEntityTooLarge(
+            EntityLimiter(handleQueueFull(nonAuthed <+> authed).orNotFound, ThalesServer.MaxPayloadSize),
+          ),
+        ),
+      )
     end combineRoutes
 
     (getNonAuthedRoutes, getAuthedRoutes).mapN(combineRoutes)
@@ -251,6 +267,8 @@ end ThalesServer
 
 object ThalesServer:
   private inline val AppName = "thales-server"
+  // A 2 MB limit is a safe default for standard JSON REST APIs.
+  private val MaxPayloadSize: Long = 2L * 1024L * 1024L
 
   private def getServerHostIPPort[F[_]: Async as async](cfg: ServerConnectionConfig): F[(Ipv4Address, Port)] =
     def mkIpv4Address(host: String): F[Ipv4Address] =
@@ -337,12 +355,7 @@ object ThalesServer:
 
   private def createHttpApp[F[_]: { Async, Logger, Compression }](appConfig: AppConfig, deps: AppDependencies[F]): Resource[F, HttpApp[F]] =
     val dsl: Http4sDsl[F] = Http4sDsl[F]
-
-    // A 2 MB limit is a safe default for standard JSON REST APIs.
-    val maxPayloadSize: Long = 2L * 1024L * 1024L
-
     ThalesServer(deps, dsl, appConfig).mkHttpApp
-      .map(httpApp => GZip(EntityLimiter(httpApp, maxPayloadSize)))
   end createHttpApp
 
   private def createServerResource[F[_]: { Async as async, Network, Logger, Compression }](
@@ -446,6 +459,13 @@ object ThalesServer:
       )
       (appConfig, deps)
   end dependenciesResource
+
+  private[app] def httpAppResource[F[_]: { Async, Env, Network, Compression, Logger }]: Resource[F, HttpApp[F]] =
+    for
+      (config, deps) <- dependenciesResource[F]
+      httpApp <- createHttpApp[F](config, deps)
+    yield httpApp
+  end httpAppResource
 
   // Not private because it is used in testing.
   def applicationResource[F[_]: { Async, Env, Network, Compression, Logger }]: Resource[F, (http4s.server.Server, AppDependencies[F])] =
