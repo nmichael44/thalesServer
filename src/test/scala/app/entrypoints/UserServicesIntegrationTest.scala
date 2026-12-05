@@ -298,13 +298,14 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
           baseClientResource.use: baseClient =>
             for
               adminClient <- TU.loginAndGetToken(baseClient, adminLogin, adminPass).map(TU.mkAuthedClient(baseClient, _))
-              (blankRes, invalidEmailRes, fetchedPaddedUser) <- userServicesResource(adminClient).use: adminUserServices =>
+              (blankRes, invalidEmailRes, fetchedPaddedUser, fetchedPaddedUserByName) <- userServicesResource(adminClient).use: adminUserServices =>
                 for
                   blank <- adminUserServices.createUser(blankFieldsUser).attempt
                   badEmail <- adminUserServices.createUser(invalidEmailUser).attempt
                   paddedUserId <- createUser(adminUserServices, paddedUser)
                   fetched <- fetchUserById(adminUserServices, NonEmptyVector.one(paddedUserId))
-                yield (blank, badEmail, fetched)
+                  fetchedByName <- fetchUserByName(adminUserServices, NonEmptyVector.one(LoginName("  apoc  ")))
+                yield (blank, badEmail, fetched, fetchedByName)
             yield
               blankRes.left.value shouldBe a[InvalidInputParameters]
               invalidEmailRes.left.value shouldBe a[InvalidInputParameters]
@@ -315,6 +316,7 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
                 u.lastName shouldBe "Matrix"
                 u.email shouldBe "apoc@zion.org"
                 u.phone shouldBe "555-999-0000"
+              fetchedPaddedUserByName.get("apoc").value.userId.value shouldBe savedUser.userId.value
     }
   }
 end UserServicesIntegrationTest

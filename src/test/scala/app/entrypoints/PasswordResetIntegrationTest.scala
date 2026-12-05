@@ -176,8 +176,8 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   initialEmails <- countOutboxEmailsForRecipient(neoEmail)
                   _ <- initiateRecoveryNeo(loginServices)
                   tokensAfterRecovery <- countTokensForUser(0L)
-                  // Initiating recovery a second time should replace the prior token rather than accumulate tokens
-                  _ <- initiateRecoveryNeo(loginServices)
+                  // Initiating recovery a second time (with surrounding whitespace) should replace the prior token rather than accumulate tokens
+                  _ <- loginServices.initiateRecoveryOfUserPassword(LoginName("  neo  "))
                   tokensAfterSecondRecovery <- countTokensForUser(0L)
                   emailsAfterRecovery <- countOutboxEmailsForRecipient(neoEmail)
 
@@ -185,14 +185,19 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   knownToken = "known-test-reset-password-token"
                   _ <- insertKnownToken(knownToken, 0L)
                   token = ResetPasswordToken(knownToken)
+                  paddedToken = ResetPasswordToken(s"  $knownToken  ")
                   newAuthedClient = TU.mkAuthedClient(baseClient, newAuthedToken)
                   _ <- userServicesResource(newAuthedClient).use: userServices =>
                     for
                       resValid <- userServices.checkResetUserPasswordToken(token).attempt
+                      resPadded <- userServices.checkResetUserPasswordToken(paddedToken).attempt
                       resInvalid <- userServices.checkResetUserPasswordToken(ResetPasswordToken("invalid-token")).attempt
+                      resEmpty <- userServices.checkResetUserPasswordToken(ResetPasswordToken("")).attempt
                     yield
                       resValid.isRight shouldBe true
+                      resPadded.isLeft shouldBe true
                       resInvalid.isLeft shouldBe true
+                      resEmpty.isLeft shouldBe true
 
                   // --- 4. Reset User Password (ResetUserPassword) ---
                   _ <- loginServices.resetUserPassword(token, recoveryResetPass)

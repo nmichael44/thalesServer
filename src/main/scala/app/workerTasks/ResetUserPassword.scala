@@ -61,6 +61,7 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
       for
         _ <- wu.logCheckingValidityOfNewPassword
         _ <- wu.validatePassword(newPassword, ResetUserPasswordError.NewPasswordIsInvalid.apply)
+        _ <- wu.failIfF[ResetUserPasswordError](resetUserPasswordToken.value.isEmpty, ResetUserPasswordError.InvalidToken)
         now <- wu.getNow
         _ <- wu.logFetchingUserFromDb
         _ <- validateTokenAndUserDbProgram(hashedToken, now).transact(xa)

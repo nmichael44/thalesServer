@@ -10,7 +10,7 @@ import scala.util.matching.Regex
 import app.JobSpecs.{CreateUserError, JobKind, JobResult}
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedUserPassword, LoginName, User, UserId}
+import app.entrypoints.smithy.{HashedUserPassword, User, UserId}
 import app.services.{CreateUserDbError, PasswordHasherService, RepositoryService}
 import doobie.{ConnectionIO, Transactor}
 import doobie.implicits.*
@@ -27,7 +27,7 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
 
   private def normalizeUser(user: User): User =
     user.copy(
-      loginName = LoginName(user.loginName.value.strip),
+      loginName = WorkerTaskUtils.normalizeLoginName(user.loginName),
       firstName = user.firstName.strip,
       lastName = user.lastName.strip,
       email = user.email.strip,

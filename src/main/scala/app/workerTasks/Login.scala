@@ -61,7 +61,7 @@ private final class Login[F[_]: MonadCancelThrow as mct] private (
   end userFound
 
   private def login(j: JobKind.LoginRequest): F[JobResult] =
-    val (loginName, password) = (j.loginName, j.password)
+    val (loginName, password) = (WorkerTaskUtils.normalizeLoginName(j.loginName), j.password)
 
     val res: EitherT[F, LoginError, (UserId, JwtToken)] =
       for

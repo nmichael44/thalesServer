@@ -16,7 +16,7 @@ private final class FetchUsersByLoginNames[F[_]: MonadCancelThrow] private (
   private val logFetchingUserByLoginName: F[Unit] = wu.logi("Fetching user by loginName.")
 
   private def fetchUsersByLoginNames(j: JobKind.FetchUsersByLoginNamesRequest): F[JobResult] =
-    val loginNames = j.loginNames
+    val loginNames = j.loginNames.map(WorkerTaskUtils.normalizeLoginName)
 
     for
       _ <- logFetchingUserByLoginName

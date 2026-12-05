@@ -21,6 +21,7 @@ private final class CheckResetUserPasswordToken[F[_]: MonadCancelThrow] private 
 
     val program: EitherT[F, CheckResetUserPasswordTokenError, Unit] =
       for
+        _ <- wu.failIfF[CheckResetUserPasswordTokenError](resetPasswordToken.value.isEmpty, CheckResetUserPasswordTokenError.ExpiredToken)
         (_, expiry) <- EitherT.fromOptionF(
           repoService.getResetUserPasswordTokenExpiry(hashedToken).transact(xa),
           CheckResetUserPasswordTokenError.ExpiredToken,

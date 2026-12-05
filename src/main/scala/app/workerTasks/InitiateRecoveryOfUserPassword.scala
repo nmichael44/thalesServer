@@ -71,10 +71,11 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
   end genTokens
 
   private def initiateRecoveryOfUserPassword(j: JobKind.InitiateRecoveryOfUserPasswordRequest): F[JobResult] =
-    val loginName = j.loginName
+    val loginName = WorkerTaskUtils.normalizeLoginName(j.loginName)
 
     val program: EitherT[F, InitiateRecoveryOfUserPasswordError, HashedResetPasswordToken] =
       for
+        _ <- wu.failIfF(loginName.value.isEmpty, InitiateRecoveryOfUserPasswordError.NoSuchUser)
         now <- wu.getNow
         (rawToken, hashedToken) <- genTokens
         (user, emailId) <- initiateRecoveryOfUserPasswordDbProgram(loginName, rawToken, hashedToken, now).transact(xa)
