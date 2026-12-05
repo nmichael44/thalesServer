@@ -21,12 +21,12 @@ private final class CreateRole[F[_]: MonadCancelThrow] private (
   private val logCreatingRole: EitherT[F, Nothing, Unit] = wu.logT("Creating role.")
   private val logRoleParamsLookFine: EitherT[F, Nothing, Unit] = wu.logT("Parameters look valid/non-empty.")
 
-  private val roleNameCannotBeEmptyError: CreateRoleError =
-    CreateRoleError.InvalidParameters(NonEmptyVector.one(("RoleName", "cannot be empty.")))
-  end roleNameCannotBeEmptyError
+  private val roleNameCannotBeBlankError: CreateRoleError =
+    CreateRoleError.InvalidParameters(NonEmptyVector.one(("RoleName", "cannot be empty or blank.")))
+  end roleNameCannotBeBlankError
 
   private def validateRoleParameters(role: Role): EitherT[F, CreateRoleError, Unit] =
-    wu.failIfF(role.roleName.value.isEmpty, roleNameCannotBeEmptyError)
+    wu.failIfF(role.roleName.value.isBlank, roleNameCannotBeBlankError)
   end validateRoleParameters
 
   private def createRoleDbProgram(

@@ -14,8 +14,7 @@ import org.scalatest.matchers.should.Matchers
 
 import app.ThalesServer
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{DuplicateRoleIds, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserForbiddenFromCallingEntryPoint, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices}
-import app.model.JavaInstant
+import app.entrypoints.smithy.{DuplicateRoleIds, InvalidInputParameters, InvalidOrMissingResetPasswordToken, LoginName, LoginNameList, ResetPasswordToken, RoleId, RoleIdList, RoleIdsNotFound, User, UserForbiddenFromCallingEntryPoint, UserId, UserIdList, UserInDb, UserNotFound, UserPassword, UserServices}
 import fs2.Stream
 import org.http4s.client.Client
 import smithy4s.http4s.SimpleRestJsonBuilder
@@ -103,19 +102,15 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
 
           val (role0, role1, role2) = (RoleId(0L), RoleId(1L), RoleId(2L))
 
-          val now = JavaInstant(java.time.Instant.now)
           val newUser = User(
             loginName = LoginName("trinity"),
             firstName = "Trinity",
             lastName = "Moss",
             email = "abc@foo.com",
             phone = "555-555-5555",
-            creationTime = now,
             password = UserPassword("NewSecret123!"),
             mustResetPassword = true,
-            userPasswordUpdateTime = now,
             enabled = true,
-            creatingUserId = userId0,
           )
 
           val roleVec0 = Vector(role0, role1)
@@ -258,6 +253,48 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
             yield
               unauthRes.left.value shouldBe a[UserForbiddenFromCallingEntryPoint]
               rolesAfterClear(brentUserId.value.toString) shouldBe empty
+    }
+
+    "should reject blank fields and invalid email on createUser" in {
+      ThalesServer
+        .createLogger[IO]
+        .flatMap: logger =>
+          val baseClientResource = TU.startServer(logger) *> TU.clientResource
+          val (adminLogin, adminPass) = (LoginName("neo"), UserPassword("AReal235711Secret!"))
+
+          val blankFieldsUser = User(
+            loginName = LoginName("   "),
+            firstName = "   ",
+            lastName = "   ",
+            email = "   ",
+            phone = "   ",
+            password = UserPassword("   "),
+            mustResetPassword = false,
+            enabled = true,
+          )
+
+          val invalidEmailUser = User(
+            loginName = LoginName("switch"),
+            firstName = "Switch",
+            lastName = "Matrix",
+            email = "not-an-email",
+            phone = "555-123-4567",
+            password = UserPassword("NewSecret123!"),
+            mustResetPassword = false,
+            enabled = true,
+          )
+
+          baseClientResource.use: baseClient =>
+            for
+              adminClient <- TU.loginAndGetToken(baseClient, adminLogin, adminPass).map(TU.mkAuthedClient(baseClient, _))
+              (blankRes, invalidEmailRes) <- userServicesResource(adminClient).use: adminUserServices =>
+                for
+                  blank <- adminUserServices.createUser(blankFieldsUser).attempt
+                  badEmail <- adminUserServices.createUser(invalidEmailUser).attempt
+                yield (blank, badEmail)
+            yield
+              blankRes.left.value shouldBe a[InvalidInputParameters]
+              invalidEmailRes.left.value shouldBe a[InvalidInputParameters]
     }
   }
 end UserServicesIntegrationTest

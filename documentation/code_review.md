@@ -158,16 +158,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.7 `CreateUser` Ignores Fields Present on the Smithy `User` Input & Weakly Validates Inputs
-- **Where:**
-  - [`CreateUser.validateUserParameters`](../src/main/scala/app/workerTasks/CreateUser.scala#L27-L69)
-- **Issue:**
-  1. The Smithy `User` type includes `creationTime`, `userPasswordUpdateTime`, and `creatingUserId`, which callers
-     must supply in the JSON payload, yet [`CreateUser`](../src/main/scala/app/workerTasks/CreateUser.scala#L53-L65)
-     silently ignores all three and overwrites them with `wu.getNow` and `j.creatingUserId`.
-  2. `validateUserParameters` only checks `s.nonEmpty` (not `!s.isBlank`), allowing whitespace-only strings (`"   "`)
-     for `loginName`, `firstName`, `lastName`, `email`, and `phone`. Furthermore, `jmail` is declared in
-     [`build.sbt`](../build.sbt#L64) but never used to validate `user.email` (or `EmailServiceLive` recipients).
+### 2.7 [RESOLVED] `CreateUser` Ignores Fields Present on the Smithy `User` Input & Weakly Validates Inputs
+- **Status:** **Resolved** — Removed server-owned fields (`creationTime`, `userPasswordUpdateTime`, `creatingUserId`) from the Smithy `User` shape in `thalesProtocol`, updated [`CreateUser.validateUserParameters`](../src/main/scala/app/workerTasks/CreateUser.scala#L28-L50) to reject blank strings (`!s.isBlank`) and invalid email addresses, updated [`CreateRole.validateRoleParameters`](../src/main/scala/app/workerTasks/CreateRole.scala#L24-L30) to reject blank role names (`isBlank`), and added integration test coverage in [`UserServicesIntegrationTest`](../src/test/scala/app/entrypoints/UserServicesIntegrationTest.scala) and [`RoleServicesIntegrationTest`](../src/test/scala/app/entrypoints/RoleServicesIntegrationTest.scala).
 
 ---
 

@@ -10,8 +10,7 @@ import org.scalatest.matchers.should.Matchers
 
 import app.ThalesServer
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{LoginName, RenewTokenServices, User, UserForbiddenFromCallingEntryPoint, UserId, UserPassword, UserServices}
-import app.model.JavaInstant
+import app.entrypoints.smithy.{LoginName, RenewTokenServices, User, UserForbiddenFromCallingEntryPoint, UserPassword, UserServices}
 import org.http4s.client.Client
 import smithy4s.http4s.SimpleRestJsonBuilder
 
@@ -61,19 +60,15 @@ final class RenewTokenServicesIntegrationTest extends AsyncFreeSpec with AsyncIO
           val baseClientResource = TU.startServer(logger) *> TU.clientResource
 
           val (adminUser, adminPass) = (LoginName("neo"), UserPassword("AReal235711Secret!"))
-          val now = JavaInstant(java.time.Instant.now)
           val newUser = User(
             loginName = LoginName("morpheus"),
             firstName = "Morpheus",
             lastName = "Nebuchadnezzar",
             email = "morpheus@zion.org",
             phone = "555-000-0000",
-            creationTime = now,
             password = UserPassword("BluePillRedPill1!"),
             mustResetPassword = false,
-            userPasswordUpdateTime = now,
             enabled = true,
-            creatingUserId = UserId(0L),
           )
 
           baseClientResource.use: baseClient =>

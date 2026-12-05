@@ -5,6 +5,7 @@ import cats.effect.MonadCancelThrow
 import cats.syntax.all.*
 
 import java.time.Instant
+import scala.util.matching.Regex
 
 import app.JobSpecs.{CreateUserError, JobKind, JobResult}
 import app.ThalesUtils.ExtensionMethodUtils.*
@@ -25,18 +26,23 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
   private val logParamsValid: EitherT[F, Nothing, Unit] = wu.logT("Parameters look valid/non-empty.")
 
   private def validateUserParameters(user: User): EitherT[F, CreateUserError, Unit] =
-    def verifyNonEmpty(s: String, name: String): ValidatedNec[(String, String), Unit] =
-      s.nonEmpty.valid((), (name, "cannot be empty."))
-    end verifyNonEmpty
+    def verifyNonBlank(s: String, name: String): ValidatedNec[(String, String), Unit] =
+      (!s.isBlank).valid((), (name, "cannot be empty or blank."))
+    end verifyNonBlank
+
+    def verifyEmail(email: String): ValidatedNec[(String, String), Unit] =
+      if email.isBlank then ("Email", "cannot be empty or blank.").invalidNec
+      else CreateUser.EmailRegex.matches(email.trim).valid((), ("Email", "is not a valid email address."))
+    end verifyEmail
 
     EitherT.fromEither[F](
       (
-        verifyNonEmpty(user.loginName.value, "LoginName"),
-        verifyNonEmpty(user.firstName, "FirstName"),
-        verifyNonEmpty(user.lastName, "LastName"),
-        verifyNonEmpty(user.email, "Email"),
-        verifyNonEmpty(user.phone, "Phone"),
-        verifyNonEmpty(user.password.value, "Password"),
+        verifyNonBlank(user.loginName.value, "LoginName"),
+        verifyNonBlank(user.firstName, "FirstName"),
+        verifyNonBlank(user.lastName, "LastName"),
+        verifyEmail(user.email),
+        verifyNonBlank(user.phone, "Phone"),
+        verifyNonBlank(user.password.value, "Password"),
       ).mapN(U.const6(()))
         .leftMap(errChain => CreateUserError.InvalidParameters(errChain.toNonEmptyVector))
         .toEither,
@@ -99,6 +105,8 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
 end CreateUser
 
 object CreateUser:
+  private val EmailRegex: Regex = "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$".r
+
   def create[F[_]: MonadCancelThrow](
       repoService: RepositoryService,
       xa: Transactor[F],
