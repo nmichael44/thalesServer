@@ -27,32 +27,32 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
 
   private def normalizeUser(user: User): User =
     user.copy(
-      loginName = LoginName(user.loginName.value.trim),
-      firstName = user.firstName.trim,
-      lastName = user.lastName.trim,
-      email = user.email.trim,
-      phone = user.phone.trim,
+      loginName = LoginName(user.loginName.value.strip),
+      firstName = user.firstName.strip,
+      lastName = user.lastName.strip,
+      email = user.email.strip,
+      phone = user.phone.strip,
     )
   end normalizeUser
 
   private def validateUserParameters(user: User): EitherT[F, CreateUserError, Unit] =
-    def verifyNonBlank(s: String, name: String): ValidatedNec[(String, String), Unit] =
-      (!s.isBlank).valid((), (name, "cannot be empty or blank."))
-    end verifyNonBlank
+    def verifyNonEmpty(s: String, name: String): ValidatedNec[(String, String), Unit] =
+      s.nonEmpty.valid((), (name, "cannot be empty."))
+    end verifyNonEmpty
 
     def verifyEmail(email: String): ValidatedNec[(String, String), Unit] =
-      if email.isBlank then ("Email", "cannot be empty or blank.").invalidNec
+      if email.isEmpty then ("Email", "cannot be empty.").invalidNec
       else CreateUser.EmailRegex.matches(email).valid((), ("Email", "is not a valid email address."))
     end verifyEmail
 
     EitherT.fromEither[F](
       (
-        verifyNonBlank(user.loginName.value, "LoginName"),
-        verifyNonBlank(user.firstName, "FirstName"),
-        verifyNonBlank(user.lastName, "LastName"),
+        verifyNonEmpty(user.loginName.value, "LoginName"),
+        verifyNonEmpty(user.firstName, "FirstName"),
+        verifyNonEmpty(user.lastName, "LastName"),
         verifyEmail(user.email),
-        verifyNonBlank(user.phone, "Phone"),
-        verifyNonBlank(user.password.value, "Password"),
+        verifyNonEmpty(user.phone, "Phone"),
+        verifyNonEmpty(user.password.value, "Password"),
       ).mapN(U.const6(()))
         .leftMap(errChain => CreateUserError.InvalidParameters(errChain.toNonEmptyVector))
         .toEither,
