@@ -5,7 +5,7 @@ import cats.effect.MonadCancelThrow
 
 import app.JobSpecs.{CheckResetUserPasswordTokenError, JobKind, JobResult}
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedResetPasswordToken, ResetPasswordToken}
+import app.entrypoints.smithy.HashedResetPasswordToken
 import app.services.RepositoryService
 import doobie.Transactor
 import doobie.implicits.*
@@ -15,12 +15,8 @@ private final class CheckResetUserPasswordToken[F[_]: MonadCancelThrow] private 
     xa: Transactor[F],
     wu: WorkerTaskUtils[F],
 ) extends WorkerTask[F, JobKind.CheckResetUserPasswordTokenRequest]:
-  private def normalizeToken(token: ResetPasswordToken): ResetPasswordToken =
-    ResetPasswordToken(token.value.strip)
-  end normalizeToken
-
   private def checkResetUserPasswordToken(j: JobKind.CheckResetUserPasswordTokenRequest): F[JobResult] =
-    val resetPasswordToken = normalizeToken(j.resetPasswordToken)
+    val resetPasswordToken = j.resetPasswordToken
     val hashedToken = HashedResetPasswordToken(U.hashStringUrlEncoded(resetPasswordToken.value))
 
     val program: EitherT[F, CheckResetUserPasswordTokenError, Unit] =

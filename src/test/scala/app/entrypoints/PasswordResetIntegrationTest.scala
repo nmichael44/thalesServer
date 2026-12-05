@@ -190,17 +190,17 @@ final class PasswordResetIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
                   _ <- userServicesResource(newAuthedClient).use: userServices =>
                     for
                       resValid <- userServices.checkResetUserPasswordToken(token).attempt
-                      resValidPadded <- userServices.checkResetUserPasswordToken(paddedToken).attempt
+                      resPadded <- userServices.checkResetUserPasswordToken(paddedToken).attempt
                       resInvalid <- userServices.checkResetUserPasswordToken(ResetPasswordToken("invalid-token")).attempt
-                      resBlank <- userServices.checkResetUserPasswordToken(ResetPasswordToken("   ")).attempt
+                      resEmpty <- userServices.checkResetUserPasswordToken(ResetPasswordToken("")).attempt
                     yield
                       resValid.isRight shouldBe true
-                      resValidPadded.isRight shouldBe true
+                      resPadded.isLeft shouldBe true
                       resInvalid.isLeft shouldBe true
-                      resBlank.isLeft shouldBe true
+                      resEmpty.isLeft shouldBe true
 
                   // --- 4. Reset User Password (ResetUserPassword) ---
-                  _ <- loginServices.resetUserPassword(paddedToken, recoveryResetPass)
+                  _ <- loginServices.resetUserPassword(token, recoveryResetPass)
                   passwordUpdateTimeAfterRecoveryReset <- getUserPasswordUpdateTime(0L)
 
                   // Verify new login behavior
