@@ -56,6 +56,8 @@ final class LoginServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec 
     ("neo", "wrong-password", Status.Unauthorized, Some(classOf[InvalidUserNameOrPassword])),
     // Existent user with correct password. Expecting 200 Ok.
     ("neo", "AReal235711Secret!", Status.Ok, None),
+    // Existent user with surrounding whitespace in loginName. Expecting 200 Ok.
+    ("  neo  ", "AReal235711Secret!", Status.Ok, None),
     // Disabled user. Expecting 403 Forbidden.
     ("DisabledLoginName", "AReal235711Secret!", Status.Forbidden, Some(classOf[UserIsDisabled])),
     // User with password reset required. Expecting 403 Forbidden.

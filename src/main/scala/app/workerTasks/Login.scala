@@ -60,8 +60,12 @@ private final class Login[F[_]: MonadCancelThrow as mct] private (
     u => repoService.fetchUserPermissions(u.userId).map(perms => (u.hashedPassword, Some((u, perms))))
   end userFound
 
+  private def normalizeLoginName(loginName: LoginName): LoginName =
+    LoginName(loginName.value.strip)
+  end normalizeLoginName
+
   private def login(j: JobKind.LoginRequest): F[JobResult] =
-    val (loginName, password) = (j.loginName, j.password)
+    val (loginName, password) = (normalizeLoginName(j.loginName), j.password)
 
     val res: EitherT[F, LoginError, (UserId, JwtToken)] =
       for

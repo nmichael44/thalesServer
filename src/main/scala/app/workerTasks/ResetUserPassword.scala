@@ -7,7 +7,7 @@ import java.time.Instant
 
 import app.JobSpecs.{JobKind, JobResult, ResetUserPasswordError}
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedResetPasswordToken, HashedUserPassword, UserId}
+import app.entrypoints.smithy.{HashedResetPasswordToken, HashedUserPassword, ResetPasswordToken, UserId}
 import app.services.{PasswordHasherService, RepositoryService}
 import doobie.{ConnectionIO, Transactor}
 import doobie.implicits.*
@@ -52,8 +52,12 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
     yield ()
   end resetUserPasswordDbProgram
 
+  private def normalizeToken(token: ResetPasswordToken): ResetPasswordToken =
+    ResetPasswordToken(token.value.strip)
+  end normalizeToken
+
   private def resetUserPassword(j: JobKind.ResetUserPasswordRequest): F[JobResult] =
-    val (resetUserPasswordToken, newPassword) = (j.token, j.newPassword)
+    val (resetUserPasswordToken, newPassword) = (normalizeToken(j.token), j.newPassword)
     val hashedToken: HashedResetPasswordToken =
       HashedResetPasswordToken(U.hashStringUrlEncoded(resetUserPasswordToken.value))
 
@@ -61,6 +65,7 @@ private final class ResetUserPassword[F[_]: MonadCancelThrow] private (
       for
         _ <- wu.logCheckingValidityOfNewPassword
         _ <- wu.validatePassword(newPassword, ResetUserPasswordError.NewPasswordIsInvalid.apply)
+        _ <- wu.failIfF[ResetUserPasswordError](resetUserPasswordToken.value.isEmpty, ResetUserPasswordError.InvalidToken)
         now <- wu.getNow
         _ <- wu.logFetchingUserFromDb
         _ <- validateTokenAndUserDbProgram(hashedToken, now).transact(xa)
