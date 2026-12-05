@@ -116,14 +116,13 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 1.7 [HIGH] `EmailOutboxWorker` Dispatch Is Still a Stub (Multi-Instance Claiming Resolved)
+### 1.7 [HIGH] [DEFERRED] `EmailOutboxWorker` Dispatch Is Still a Stub (Multi-Instance Claiming Resolved)
+- **Status:** **Deferred** — Multi-instance claiming is resolved, and unused `emil-common` / `emil-javamail` dependencies were removed in 3.1. Wiring up a real SMTP/email provider in `sendEmailToProvider` is intentionally deferred until closer to production.
 - **Where:**
-  - [`EmailOutboxWorker.sendEmailToProvider`](../src/main/scala/app/EmailOutboxWorker.scala#L50-L53)
+  - [`EmailOutboxWorker.sendEmailToProvider`](../src/main/scala/app/EmailOutboxWorker.scala#L50-L52)
 - **Issue:**
   1. **[RESOLVED] Multi-instance claiming:** Added `OutboxStatus.Processing` (`'PROCESSING'` in `AppSchema.sql` and `DbUtils.scala`) and updated [`RepositoryServiceLive.fetchEligibleEmailsFromOutbox`](../src/main/scala/app/serviceslive/RepositoryServiceLive.scala#L281-L307) to atomically claim eligible rows using `for update skip locked` with a 5-minute lease (`nextAttemptTime = $leaseExpiry`) and automatic crash-recovery reclamation; covered by [`EmailServiceLiveIntegrationTest`](../src/test/scala/app/serviceslive/EmailServiceLiveIntegrationTest.scala).
-  2. `sendEmailToProvider` is currently a logging stub (`[OUTBOX DISPATCH]`) even though `emil-common` / `emil-javamail` are declared in [`build.sbt`](../build.sbt#L62-L63).
-- **Recommendation:**
-  Wire up the real SMTP/email provider when ready (or remove the unused `emil` dependencies until needed).
+  2. **[DEFERRED]** `sendEmailToProvider` is currently a logging stub (`[OUTBOX DISPATCH]`). Will be wired to a real email provider when approaching production.
 
 ---
 
