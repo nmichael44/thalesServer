@@ -163,15 +163,8 @@ configuration. Findings are grouped by severity and category, with links to the 
 
 ---
 
-### 2.8 Middleware Ordering: `EntityLimiter` Is Outside `traceIdMiddleware`
-- **Where:**
-  - [`ThalesServer.createHttpApp`](../src/main/scala/app/ThalesServer.scala#L357-L365)
-  - [`ThalesServer.mkHttpApp`](../src/main/scala/app/ThalesServer.scala#L248-L254)
-- **Issue:**
-  `createHttpApp` wraps `mkHttpApp` with `GZip(EntityLimiter(httpApp, maxPayloadSize))`. When a request payload
-  exceeds 2 MB, `EntityTooLarge` unwinds *out* of `traceIdMiddleware`
-  ([line 240](../src/main/scala/app/ThalesServer.scala#L240)) before `EntityLimiter` catches it and turns it into a
-  `413 Payload Too Large` response, so 413 responses omit the `X-Request-ID` header.
+### 2.8 [RESOLVED] Middleware Ordering: `EntityLimiter` Is Outside `traceIdMiddleware`
+- **Status:** **Resolved** — Moved `GZip` and `EntityLimiter` inside `traceIdMiddleware` and added `handleEntityTooLarge` in [`ThalesServer.mkHttpApp`](../src/main/scala/app/ThalesServer.scala#L239-L259) (and promoted `MaxPayloadSize` to a constant on `object ThalesServer`), so `EntityLimiter.EntityTooLarge` is converted to `413 Payload Too Large` before returning to `traceIdMiddleware` and includes `X-Request-ID`; covered by [`MiddlewareIntegrationTest`](../src/test/scala/app/entrypoints/MiddlewareIntegrationTest.scala).
 
 ---
 
