@@ -1,21 +1,21 @@
-val scalaVer = "3.8.3"
+val scalaVer = "3.9.0"
 
 val catsVersion = "2.13.0"
-val catsEffectVersion = "3.7.0"
+val catsEffectVersion = "3.7.1"
 
-val postgresVersion = "42.7.11"
+val postgresVersion = "42.7.15"
 
 val log4catsSlf4jVersion = "2.8.0"
-val logbackVersion = "1.5.34"
+val logbackVersion = "1.6.8"
 val doobieVersion = "1.0.0-RC12"
-val http4sVersion = "0.23.34"
-val jsoniterScalaVersion = "2.38.11"
+val http4sVersion = "0.23.39"
+val jsoniterScalaVersion = "2.45.0"
 val scalatestVersion = "3.2.20"
-val pureConfigCoreVersion = "0.17.10"
+val pureConfigCoreVersion = "0.17.12"
 val catsEffectTestingScalatestVersion = "1.8.0"
-val jwtVersion = "11.0.4"
+val jwtVersion = "12.0.0"
 val password4jVersion = "1.8.4"
-val smithy4sVersion = "0.19.7"
+val smithy4sVersion = "0.19.13"
 
 ThisBuild / version := "0.1.0-SNAPSHOT"
 
