@@ -15,7 +15,7 @@ import org.scalatest.matchers.should.Matchers
 import app.ThalesServer
 import app.entrypoints.TestUtils.given
 import app.entrypoints.TestUtils as TU
-import app.entrypoints.smithy.{LoginName, PermissionId, PermissionInDb, PermissionName, Role, RoleId, RoleIdsNotFound, RoleIdVector, RoleInDb, RoleName, RoleServices, UserPassword}
+import app.entrypoints.smithy.{InvalidInputParameters, LoginName, PermissionId, PermissionInDb, PermissionName, Role, RoleId, RoleIdsNotFound, RoleIdVector, RoleInDb, RoleName, RoleServices, UserPassword}
 import fs2.Stream
 import org.http4s.client.Client
 import smithy4s.http4s.SimpleRestJsonBuilder
@@ -146,5 +146,27 @@ final class RoleServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
               // 4. Fetch Permissions
               permissions0.value should contain theSameElementsAs permissionsOfRole0
               permissions1.value shouldBe empty
+
+    "should reject empty or blank role names and trim surrounding whitespace on createRole" in
+      ThalesServer
+        .createLogger[IO]
+        .flatMap: logger =>
+          val baseClientResource = TU.startServer(logger) *> TU.clientResource
+          val (u0, p0) = (LoginName("neo"), UserPassword("AReal235711Secret!"))
+
+          baseClientResource.use: baseClient =>
+            for
+              authClient <- TU.loginAndGetToken(baseClient, u0, p0).map(TU.mkAuthedClient(baseClient, _))
+              (emptyRes, blankRes, fetchedTrimmedRole) <- roleServicesResource(authClient).use: roleServices =>
+                for
+                  empty <- roleServices.createRole(Role(RoleName(""))).attempt
+                  blank <- roleServices.createRole(Role(RoleName("   "))).attempt
+                  trimmedRoleId <- createRole(roleServices, Role(RoleName("  TrimmedRole  ")))
+                  fetched <- fetchRole(roleServices, trimmedRoleId)
+                yield (empty, blank, fetched)
+            yield
+              emptyRes.left.value shouldBe a[InvalidInputParameters]
+              blankRes.left.value shouldBe a[InvalidInputParameters]
+              fetchedTrimmedRole.value.roleName shouldBe RoleName("TrimmedRole")
   }
 end RoleServicesIntegrationTest

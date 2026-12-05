@@ -5,11 +5,12 @@ import cats.effect.MonadCancelThrow
 import cats.syntax.all.*
 
 import java.time.Instant
+import scala.util.matching.Regex
 
 import app.JobSpecs.{CreateUserError, JobKind, JobResult}
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedUserPassword, User, UserId}
+import app.entrypoints.smithy.{HashedUserPassword, LoginName, User, UserId}
 import app.services.{CreateUserDbError, PasswordHasherService, RepositoryService}
 import doobie.{ConnectionIO, Transactor}
 import doobie.implicits.*
@@ -24,17 +25,32 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
   private val logCheckingParamsPasswordValidity: EitherT[F, Nothing, Unit] = wu.logT("Checking params/password validity.")
   private val logParamsValid: EitherT[F, Nothing, Unit] = wu.logT("Parameters look valid/non-empty.")
 
+  private def normalizeUser(user: User): User =
+    user.copy(
+      loginName = LoginName(user.loginName.value.strip),
+      firstName = user.firstName.strip,
+      lastName = user.lastName.strip,
+      email = user.email.strip,
+      phone = user.phone.strip,
+    )
+  end normalizeUser
+
   private def validateUserParameters(user: User): EitherT[F, CreateUserError, Unit] =
     def verifyNonEmpty(s: String, name: String): ValidatedNec[(String, String), Unit] =
       s.nonEmpty.valid((), (name, "cannot be empty."))
     end verifyNonEmpty
+
+    def verifyEmail(email: String): ValidatedNec[(String, String), Unit] =
+      if email.isEmpty then ("Email", "cannot be empty.").invalidNec
+      else CreateUser.EmailRegex.matches(email).valid((), ("Email", "is not a valid email address."))
+    end verifyEmail
 
     EitherT.fromEither[F](
       (
         verifyNonEmpty(user.loginName.value, "LoginName"),
         verifyNonEmpty(user.firstName, "FirstName"),
         verifyNonEmpty(user.lastName, "LastName"),
-        verifyNonEmpty(user.email, "Email"),
+        verifyEmail(user.email),
         verifyNonEmpty(user.phone, "Phone"),
         verifyNonEmpty(user.password.value, "Password"),
       ).mapN(U.const6(()))
@@ -69,7 +85,7 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
   end createUserDbProgram
 
   private def createUser(j: JobKind.CreateUserRequest): F[JobResult] =
-    val (user, creatingUserId) = (j.user, j.creatingUserId)
+    val (user, creatingUserId) = (normalizeUser(j.user), j.creatingUserId)
     val (loginName, password) = (user.loginName, user.password)
 
     val res: EitherT[F, CreateUserError, UserId] =
@@ -99,6 +115,8 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
 end CreateUser
 
 object CreateUser:
+  private val EmailRegex: Regex = "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$".r
+
   def create[F[_]: MonadCancelThrow](
       repoService: RepositoryService,
       xa: Transactor[F],
