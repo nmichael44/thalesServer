@@ -4,7 +4,6 @@ import cats.effect.MonadCancelThrow
 import cats.syntax.all.*
 
 import app.JobSpecs.{JobKind, JobResult}
-import app.entrypoints.smithy.LoginName
 import app.services.RepositoryService
 import doobie.Transactor
 import doobie.implicits.*
@@ -16,12 +15,8 @@ private final class FetchUsersByLoginNames[F[_]: MonadCancelThrow] private (
 ) extends WorkerTask[F, JobKind.FetchUsersByLoginNamesRequest]:
   private val logFetchingUserByLoginName: F[Unit] = wu.logi("Fetching user by loginName.")
 
-  private def normalizeLoginName(loginName: LoginName): LoginName =
-    LoginName(loginName.value.strip)
-  end normalizeLoginName
-
   private def fetchUsersByLoginNames(j: JobKind.FetchUsersByLoginNamesRequest): F[JobResult] =
-    val loginNames = j.loginNames.map(normalizeLoginName)
+    val loginNames = j.loginNames.map(WorkerTaskUtils.normalizeLoginName)
 
     for
       _ <- logFetchingUserByLoginName

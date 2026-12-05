@@ -10,7 +10,7 @@ import app.JobSpecs.JobResult
 import app.ThalesUtils.{GenUtils as U, PasswordValidationUtils}
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.TraceIdScope
-import app.entrypoints.smithy.UserPassword
+import app.entrypoints.smithy.{LoginName, UserPassword}
 import app.services.ClockService
 import doobie.ConnectionIO
 import org.typelevel.log4cats.Logger
@@ -66,6 +66,10 @@ final class WorkerTaskUtils[F[_]: { Async, Logger }] private (
 end WorkerTaskUtils
 
 object WorkerTaskUtils:
+  def normalizeLoginName(loginName: LoginName): LoginName =
+    LoginName(loginName.value.strip)
+  end normalizeLoginName
+
   def create[F[_]: { Async, Logger }](
       uuidScope: TraceIdScope[F, Option[String]],
       clockService: ClockService[F],

@@ -70,12 +70,8 @@ private final class InitiateRecoveryOfUserPassword[F[_]: MonadCancelThrow] priva
     )
   end genTokens
 
-  private def normalizeLoginName(loginName: LoginName): LoginName =
-    LoginName(loginName.value.strip)
-  end normalizeLoginName
-
   private def initiateRecoveryOfUserPassword(j: JobKind.InitiateRecoveryOfUserPasswordRequest): F[JobResult] =
-    val loginName = normalizeLoginName(j.loginName)
+    val loginName = WorkerTaskUtils.normalizeLoginName(j.loginName)
 
     val program: EitherT[F, InitiateRecoveryOfUserPasswordError, HashedResetPasswordToken] =
       for
