@@ -255,7 +255,7 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
               rolesAfterClear(brentUserId.value.toString) shouldBe empty
     }
 
-    "should reject blank fields and invalid email on createUser" in {
+    "should reject blank fields and invalid email, and trim whitespace on createUser" in {
       ThalesServer
         .createLogger[IO]
         .flatMap: logger =>
@@ -284,17 +284,37 @@ final class UserServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
             enabled = true,
           )
 
+          val paddedUser = User(
+            loginName = LoginName("  apoc  "),
+            firstName = "  Apoc  ",
+            lastName = "  Matrix  ",
+            email = "  apoc@zion.org  ",
+            phone = "  555-999-0000  ",
+            password = UserPassword("NewSecret123!"),
+            mustResetPassword = false,
+            enabled = true,
+          )
+
           baseClientResource.use: baseClient =>
             for
               adminClient <- TU.loginAndGetToken(baseClient, adminLogin, adminPass).map(TU.mkAuthedClient(baseClient, _))
-              (blankRes, invalidEmailRes) <- userServicesResource(adminClient).use: adminUserServices =>
+              (blankRes, invalidEmailRes, fetchedPaddedUser) <- userServicesResource(adminClient).use: adminUserServices =>
                 for
                   blank <- adminUserServices.createUser(blankFieldsUser).attempt
                   badEmail <- adminUserServices.createUser(invalidEmailUser).attempt
-                yield (blank, badEmail)
+                  paddedUserId <- createUser(adminUserServices, paddedUser)
+                  fetched <- fetchUserById(adminUserServices, NonEmptyVector.one(paddedUserId))
+                yield (blank, badEmail, fetched)
             yield
               blankRes.left.value shouldBe a[InvalidInputParameters]
               invalidEmailRes.left.value shouldBe a[InvalidInputParameters]
+              val (_, savedUser) = fetchedPaddedUser.loneElement
+              inside(savedUser): u =>
+                u.loginName.value shouldBe "apoc"
+                u.firstName shouldBe "Apoc"
+                u.lastName shouldBe "Matrix"
+                u.email shouldBe "apoc@zion.org"
+                u.phone shouldBe "555-999-0000"
     }
   }
 end UserServicesIntegrationTest

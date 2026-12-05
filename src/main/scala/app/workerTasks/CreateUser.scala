@@ -10,7 +10,7 @@ import scala.util.matching.Regex
 import app.JobSpecs.{CreateUserError, JobKind, JobResult}
 import app.ThalesUtils.ExtensionMethodUtils.*
 import app.ThalesUtils.GenUtils as U
-import app.entrypoints.smithy.{HashedUserPassword, User, UserId}
+import app.entrypoints.smithy.{HashedUserPassword, LoginName, User, UserId}
 import app.services.{CreateUserDbError, PasswordHasherService, RepositoryService}
 import doobie.{ConnectionIO, Transactor}
 import doobie.implicits.*
@@ -25,6 +25,16 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
   private val logCheckingParamsPasswordValidity: EitherT[F, Nothing, Unit] = wu.logT("Checking params/password validity.")
   private val logParamsValid: EitherT[F, Nothing, Unit] = wu.logT("Parameters look valid/non-empty.")
 
+  private def normalizeUser(user: User): User =
+    user.copy(
+      loginName = LoginName(user.loginName.value.trim),
+      firstName = user.firstName.trim,
+      lastName = user.lastName.trim,
+      email = user.email.trim,
+      phone = user.phone.trim,
+    )
+  end normalizeUser
+
   private def validateUserParameters(user: User): EitherT[F, CreateUserError, Unit] =
     def verifyNonBlank(s: String, name: String): ValidatedNec[(String, String), Unit] =
       (!s.isBlank).valid((), (name, "cannot be empty or blank."))
@@ -32,7 +42,7 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
 
     def verifyEmail(email: String): ValidatedNec[(String, String), Unit] =
       if email.isBlank then ("Email", "cannot be empty or blank.").invalidNec
-      else CreateUser.EmailRegex.matches(email.trim).valid((), ("Email", "is not a valid email address."))
+      else CreateUser.EmailRegex.matches(email).valid((), ("Email", "is not a valid email address."))
     end verifyEmail
 
     EitherT.fromEither[F](
@@ -75,7 +85,7 @@ private final class CreateUser[F[_]: MonadCancelThrow] private (
   end createUserDbProgram
 
   private def createUser(j: JobKind.CreateUserRequest): F[JobResult] =
-    val (user, creatingUserId) = (j.user, j.creatingUserId)
+    val (user, creatingUserId) = (normalizeUser(j.user), j.creatingUserId)
     val (loginName, password) = (user.loginName, user.password)
 
     val res: EitherT[F, CreateUserError, UserId] =

@@ -147,7 +147,7 @@ final class RoleServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
               permissions0.value should contain theSameElementsAs permissionsOfRole0
               permissions1.value shouldBe empty
 
-    "should reject empty or blank role names on createRole" in
+    "should reject empty or blank role names and trim surrounding whitespace on createRole" in
       ThalesServer
         .createLogger[IO]
         .flatMap: logger =>
@@ -157,13 +157,16 @@ final class RoleServicesIntegrationTest extends AsyncFreeSpec with AsyncIOSpec w
           baseClientResource.use: baseClient =>
             for
               authClient <- TU.loginAndGetToken(baseClient, u0, p0).map(TU.mkAuthedClient(baseClient, _))
-              (emptyRes, blankRes) <- roleServicesResource(authClient).use: roleServices =>
+              (emptyRes, blankRes, fetchedTrimmedRole) <- roleServicesResource(authClient).use: roleServices =>
                 for
                   empty <- roleServices.createRole(Role(RoleName(""))).attempt
                   blank <- roleServices.createRole(Role(RoleName("   "))).attempt
-                yield (empty, blank)
+                  trimmedRoleId <- createRole(roleServices, Role(RoleName("  TrimmedRole  ")))
+                  fetched <- fetchRole(roleServices, trimmedRoleId)
+                yield (empty, blank, fetched)
             yield
               emptyRes.left.value shouldBe a[InvalidInputParameters]
               blankRes.left.value shouldBe a[InvalidInputParameters]
+              fetchedTrimmedRole.value.roleName shouldBe RoleName("TrimmedRole")
   }
 end RoleServicesIntegrationTest

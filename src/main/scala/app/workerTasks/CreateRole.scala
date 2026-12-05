@@ -25,6 +25,10 @@ private final class CreateRole[F[_]: MonadCancelThrow] private (
     CreateRoleError.InvalidParameters(NonEmptyVector.one(("RoleName", "cannot be empty or blank.")))
   end roleNameCannotBeBlankError
 
+  private def normalizeRole(role: Role): Role =
+    role.copy(roleName = RoleName(role.roleName.value.trim))
+  end normalizeRole
+
   private def validateRoleParameters(role: Role): EitherT[F, CreateRoleError, Unit] =
     wu.failIfF(role.roleName.value.isBlank, roleNameCannotBeBlankError)
   end validateRoleParameters
@@ -43,7 +47,7 @@ private final class CreateRole[F[_]: MonadCancelThrow] private (
   end mapError
 
   private def createRole(j: JobKind.CreateRoleRequest): F[JobResult] =
-    val (role, userId) = (j.role, j.userId)
+    val (role, userId) = (normalizeRole(j.role), j.userId)
 
     val res: EitherT[F, CreateRoleError, RoleId] =
       for
